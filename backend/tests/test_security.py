@@ -319,3 +319,39 @@ def test_the_dev_runner_binds_loopback_only(monkeypatch: pytest.MonkeyPatch) -> 
     assert api_main.main() == 0
     assert seen["host"] == security.LOOPBACK_HOST
     assert seen["host"] == "127.0.0.1"
+
+
+def test_the_dev_runner_takes_the_electron_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ROADMAP 6.1: MTS_PORT sends the entry point to the port Electron picked."""
+    seen: dict[str, Any] = {}
+
+    def fake_run(app: Any, **kwargs: Any) -> None:
+        seen.update(kwargs)
+
+    import uvicorn
+
+    monkeypatch.setattr(uvicorn, "run", fake_run)
+    monkeypatch.setenv(api_main.PORT_ENV_VAR, "54321")
+    assert api_main.main() == 0
+    assert seen["host"] == security.LOOPBACK_HOST
+    assert seen["port"] == 54321
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("", api_main.DEFAULT_PORT),
+        ("not-a-port", api_main.DEFAULT_PORT),
+        ("0", api_main.DEFAULT_PORT),
+        ("65536", api_main.DEFAULT_PORT),
+        (" 8000 ", 8000),
+        ("443", 443),
+        ("65535", 65535),
+    ],
+)
+def test_entry_port_falls_back_on_anything_not_a_tcp_port(value: str, expected: int) -> None:
+    assert api_main.entry_port({api_main.PORT_ENV_VAR: value}) == expected
+
+
+def test_entry_port_defaults_without_the_variable() -> None:
+    assert api_main.entry_port({}) == api_main.DEFAULT_PORT == 8000

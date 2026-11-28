@@ -45,11 +45,15 @@ jobs:
             requirements.txt
             requirements-dev.txt
 
-      - name: Install ruff and pytest
+      - name: Install ruff
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements-dev.txt
+          python -m pip install ruff==0.17.6
 
+      # Linting only reads the source, so this step deliberately avoids requirements-dev.txt
+      # -- that file also installs Manim, which on Linux has to be compiled from source and
+      # needs the Cairo and Pango headers this job does not install. The version matches the
+      # pin in requirements-dev.txt; change both together.
       - name: ruff check
         run: python -m ruff check .
 
@@ -81,6 +85,7 @@ jobs:
       - name: Install Cairo, Pango and FFmpeg (Linux)
         if: runner.os == 'Linux'
         run: |
+          command -v ffmpeg || echo "no ffmpeg on this image before apt"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libcairo2-dev libpango1.0-dev ffmpeg
           ffmpeg -version | head -n 1
@@ -95,15 +100,19 @@ jobs:
         run: |
           if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
             Write-Output "ffmpeg is already on PATH"
+            ffmpeg -version | Select-Object -First 1
           } else {
+            $dir = Join-Path $env:RUNNER_TEMP "ffmpeg"
             $zip = Join-Path $env:RUNNER_TEMP "ffmpeg.zip"
             Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $zip
-            Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP "ffmpeg")
-            $bin = (Get-ChildItem -Path (Join-Path $env:RUNNER_TEMP "ffmpeg") -Recurse -Filter ffmpeg.exe |
-              Select-Object -First 1).DirectoryName
+            Expand-Archive -Path $zip -DestinationPath $dir
+            $bin = (Get-ChildItem -Path $dir -Recurse -Filter ffmpeg.exe | Select-Object -First 1).DirectoryName
+            if (-not $bin) { Write-Error "the downloaded archive contains no ffmpeg.exe" }
+            # GITHUB_PATH applies to the steps that follow, not to this one, so the binary is
+            # proven here by its full path. scripts/check_env.py below is the PATH check.
+            & (Join-Path $bin "ffmpeg.exe") -version | Select-Object -First 1
             Add-Content -Path $env:GITHUB_PATH -Value $bin
           }
-          ffmpeg -version | Select-Object -First 1
 
       - uses: actions/setup-python@v7
         with:

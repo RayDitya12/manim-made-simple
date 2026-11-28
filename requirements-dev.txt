@@ -1,3 +1,6 @@
 -r requirements.txt
-ruff
-pytest
+# Pinned to the versions AGENTS.md section 7 runs locally and .github/workflows/ci.yml
+# runs on every pull request: an unpinned linter can fail a build for rules that were
+# published after the last commit.
+ruff==0.17.6
+pytest==9.2.0

@@ -31,7 +31,7 @@
   "option.animation.fade_in": "Fade in",
   "option.animation.typewriter": "Typewriter",
   "option.background.solid": "Solid color",
-  "option.background.transparent": "Transparent (not available yet)",
+  "option.background.transparent": "Transparent",
   "option.quality.preview": "Preview",
   "option.quality.hd": "HD",
   "status.ready": "Ready",
@@ -57,6 +57,7 @@
   "error.manim_missing": "Manim is not installed here, so nothing can be rendered",
   "error.ffmpeg_missing": "No FFmpeg was found here, so nothing can be encoded",
   "error.cache_key_invalid": "This app could not name that render, so it did not start one. Try again.",
+  "error.extension_invalid": "This app could not give that render a usable file type, so it did not start one. Try again.",
   "error.cache_path_outside_output_dir": "This app cannot reach its own render folder, so it did not start one. Check that the data folder still exists.",
   "error.quality_mismatch": "That request asked for one quality and carried another. Pick a quality and try again.",
   "error.job_not_found": "This app no longer knows about that render job",
@@ -84,9 +85,8 @@
   "error.outline_color_invalid": "The outline color must be a hex color like #1A2B3C. Pick it again.",
   "error.outline_width_invalid": "The outline width has to be a number. Type it into the box.",
   "error.outline_width_out_of_range": "The outline width must be between {min} and {max}. Change it and try again.",
-  "error.background_invalid": "The background has to be one setting with a type and a color. Pick it again.",
+  "error.background_invalid": "The background settings do not fit together. Pick the background again.",
   "error.background_type_invalid": "That background type is not one this app offers. Pick one from the list.",
-  "error.background_type_unsupported": "Transparent backgrounds are not available yet. Pick a solid color.",
   "error.quality_invalid": "That quality is not one this app offers. Pick Preview or HD.",
   "error.total_duration_too_long": "Animation plus hold must stay under {max} seconds"
 }

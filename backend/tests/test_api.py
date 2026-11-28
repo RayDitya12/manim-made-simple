@@ -221,15 +221,18 @@ def test_options_defaults_are_the_spec_defaults(options: dict[str, Any]) -> None
     }
 
 
-def test_options_defers_the_transparent_background(options: dict[str, Any]) -> None:
-    """SPEC.md section 5 makes transparent output available from Phase 4, not now."""
+def test_options_offer_both_background_types_with_their_extensions(options: dict[str, Any]) -> None:
+    """ROADMAP 4.1: transparent is selectable, and each type names the file it renders into."""
     assert {item["id"]: item["available"] for item in options["background_types"]} == {
         "solid": True,
-        "transparent": False,
+        "transparent": True,
     }
-    with pytest.raises(RenderParamsError) as excinfo:
-        parse_params({**options["defaults"], "background": {"type": "transparent"}})
-    assert excinfo.value.code == "background_type_unsupported"
+    assert {item["id"]: item["extension"] for item in options["background_types"]} == {
+        "solid": "mp4",
+        "transparent": "webm",
+    }
+    params = parse_params({**options["defaults"], "background": {"type": "transparent"}})
+    assert params.model_dump()["background"] == {"type": "transparent"}
 
 
 def test_options_body_is_strict_json(options: dict[str, Any]) -> None:

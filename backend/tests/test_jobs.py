@@ -23,7 +23,7 @@ import pytest
 from backend.app import cache, data_dir, jobs
 from backend.app import main as api_main
 from backend.app.models import RenderParams, parse_params
-from backend.app.render import RenderError
+from backend.app.render import RenderError, extension_for_background
 
 #: Pinned so a queue test does not depend on which Manim happens to be installed.
 PINNED = {"app_version": "0.0.0", "manim_version": "0.22.1", "template_version": "1"}
@@ -54,8 +54,10 @@ class StubRenderer:
                 self.gate.wait(5.0)
             if self.failure is not None:
                 raise self.failure
-            # render_video creates the output directory, so the stub does too.
-            path = Path(output_dir) / f"{file_stem}.mp4"
+            # render_video creates the output directory and picks the extension from the
+            # background type (ROADMAP 4.1), so the stub does both.
+            extension = extension_for_background(params["background"]["type"])
+            path = Path(output_dir) / f"{file_stem}.{extension}"
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"stub video bytes")
             return path
@@ -494,6 +496,17 @@ def test_the_second_identical_request_is_cached(app: Any) -> None:
     assert replay["video_url"] == rendered["video_url"]
 
 
+def test_a_transparent_job_is_polled_to_a_webm(app: Any) -> None:
+    """ROADMAP 4.1: the job names its file from the background type, not a fixed .mp4."""
+    params = {"text": "See through", "background": {"type": "transparent"}}
+    status, submit, poll = submit_and_wait(app, params)
+    assert status == 202
+    assert submit["cached"] is False
+    assert poll["status"] == jobs.DONE, poll["error"]
+    assert poll["video_url"].rsplit("/", 1)[-1].endswith("-preview.webm")
+    assert cache.VIDEO_NAME_PATTERN.fullmatch(poll["video_url"].rsplit("/", 1)[-1])
+
+
 @pytest.mark.parametrize(
     ("body", "code"),
     [
@@ -512,7 +525,10 @@ def test_the_second_identical_request_is_cached(app: Any) -> None:
         ({"text": "Hi", "outline_width": -1}, "outline_width_out_of_range"),
         ({"text": "Hi", "animation_duration": 15}, "animation_duration_out_of_range"),
         ({"text": "Hi", "quality": "4k"}, "quality_invalid"),
-        ({"text": "Hi", "background": {"type": "transparent"}}, "background_type_unsupported"),
+        (
+            {"text": "Hi", "background": {"type": "transparent", "color": "#FFFFFF"}},
+            "background_invalid",
+        ),
         ({"text": "Hi", "nope": 1}, "params_field_unknown"),
         (["not", "an", "object"], "params_not_object"),
         ("just a string", "params_not_object"),
@@ -662,5 +678,55 @@ def test_the_queue_really_renders_a_preview_clip(tmp_path: Path) -> None:
         assert replay["cached"] is True
         _, replay_poll = asgi_request(application, "GET", f"/api/jobs/{replay['job_id']}")
         assert replay_poll["video_url"] == poll["video_url"]
+    finally:
+        job_queue.stop()
+
+
+def test_the_queue_really_renders_a_transparent_webm(tmp_path: Path) -> None:
+    """ROADMAP 4.1 acceptance: the served file is a VP9 WebM whose alpha channel is real.
+
+    FFmpeg's native vp9 decoder drops WebM alpha (it reports yuv420p), so the frames
+    are decoded through libvpx-vp9 explicitly: that is the decoder that keeps the
+    channel, and the corner being see-through is the whole point of the task.
+    """
+    job_queue = jobs.JobQueue(tmp_path / "videos")
+    application = api_main.create_app(job_queue=job_queue)
+    params = {
+        "text": "See through",
+        "animation": "fade_in",
+        "animation_duration": 0.5,
+        "hold_duration": 0.2,
+        "quality": "preview",
+        "background": {"type": "transparent"},
+    }
+    try:
+        status, _, poll = submit_and_wait(application, params, timeout=120.0)
+        assert status == 202
+        assert poll["status"] == jobs.DONE, poll["error"]
+        name = poll["video_url"].rsplit("/", 1)[-1]
+        assert name.endswith("-preview.webm")
+        video = tmp_path / "videos" / name
+        assert video.stat().st_size > 1000
+
+        with av.open(str(video)) as container:
+            stream = container.streams.video[0]
+            assert stream.codec_context.name == "vp9"
+            assert (stream.width, stream.height) == (854, 480)
+            assert stream.metadata.get("alpha_mode") == "1", "the container must declare alpha"
+            decoder = av.CodecContext.create("libvpx-vp9", "r")
+            decoder.width = stream.codec_context.width
+            decoder.height = stream.codec_context.height
+            decoder.pix_fmt = "yuva420p"
+            frames: list[Any] = []
+            for packet in container.demux(stream):
+                if packet.size:
+                    frames.extend(decoder.decode(packet))
+        assert frames, "no frame decoded"
+        assert frames[-1].format.name == "yuva420p"
+        last = frames[-1].to_ndarray(format="rgba")
+        assert last.shape[0] == 480 and last.shape[1] == 854
+        assert int(last[0, 0, 3]) == 0, "the background corner must be fully transparent"
+        assert int((last[..., 3] == 0).sum()) > 20000, "most of the frame lets the page through"
+        assert int((last[..., 3] >= 200).sum()) > 500, "the text itself is opaque"
     finally:
         job_queue.stop()

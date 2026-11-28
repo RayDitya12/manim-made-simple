@@ -185,6 +185,35 @@ def test_hd_command_uses_the_hd_preset() -> None:
     assert command[command.index("--fps") + 1] == "60"
 
 
+def test_a_solid_command_stays_plain_mp4() -> None:
+    command = render.build_manim_command(_preset(), Path("media"), "clip.mp4")
+    assert command[command.index("--format") + 1] == "mp4"
+    assert "-t" not in command
+    assert "--encoder-option" not in command
+
+
+def test_transparent_command_asks_for_webm_alpha() -> None:
+    """ROADMAP 4.1: ``-t`` plus the webm file name, the two flags the smoke render used."""
+    command = render.build_manim_command(_preset(), Path("media"), "clip.webm", transparent=True)
+    assert command[command.index("--format") + 1] == "webm"
+    assert "-t" in command
+    options = [command[i + 1] for i, a in enumerate(command) if a == "--encoder-option"]
+    assert "cpu-used=4" in options
+    assert "row-mt=1" in options
+
+
+def test_the_format_flag_follows_the_file_name_extension() -> None:
+    """One source of truth: extension_for_background picks the name, the name picks the flag."""
+    for extension in render.OUTPUT_EXTENSIONS:
+        command = render.build_manim_command(_preset(), Path("m"), f"clip.{extension}")
+        assert command[command.index("--format") + 1] == extension
+
+
+def test_extension_follows_the_background_type() -> None:
+    assert render.extension_for_background("solid") == "mp4"
+    assert render.extension_for_background("transparent") == "webm"
+
+
 def test_scene_template_is_where_render_expects_it() -> None:
     assert render.SCENE_PATH.is_file()
     assert render.PARAMS_ENV_VAR == "MTS_PARAMS"

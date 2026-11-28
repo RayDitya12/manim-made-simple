@@ -31,6 +31,7 @@ from pydantic import (
     StringConstraints,
     ValidationError,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic_core import PydanticCustomError
@@ -109,28 +110,37 @@ def _number_validator(field: str) -> Callable[[Any], Any]:
     return check
 
 
-def _reject_transparent(value: Any) -> str:
-    """SPEC.md section 5 makes a transparent background available from Phase 4."""
-    if value == TRANSPARENT:
-        raise PydanticCustomError(
-            "background_type_unsupported",
-            "transparent backgrounds are not supported yet, use a solid color.",
-        )
-    if value != SOLID:
-        raise PydanticCustomError(
-            "background_invalid",
-            "background type must be solid.",
-        )
-    return str(value)
-
-
 class Background(BaseModel):
-    """The ``background`` object: ``{"type": "solid", "color": "#RRGGBB"}``."""
+    """The ``background`` object: ``{"type": "solid", "color": "#RRGGBB"}`` or
+    ``{"type": "transparent"}`` (SPEC.md section 5, ROADMAP 4.1).
+
+    A transparent background carries no color, and the spec's transparent object has
+    no ``color`` key either: one sent along with it is rejected rather than silently
+    dropped, and the validator that serializes away the default is the same rule seen
+    from the other side.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    type: Annotated[str, BeforeValidator(_reject_transparent)] = SOLID
+    type: Literal["solid", "transparent"] = SOLID
     color: HexColor = BACKGROUND_COLOR_DEFAULT
+
+    @model_validator(mode="before")
+    @classmethod
+    def _transparent_has_no_color(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("type") == TRANSPARENT and "color" in data:
+            raise PydanticCustomError(
+                "background_invalid",
+                "a transparent background has no color.",
+            )
+        return data
+
+    @model_serializer(mode="wrap")
+    def _dump(self, handler: Any) -> dict[str, Any]:
+        document = handler(self)
+        if self.type == TRANSPARENT:
+            document.pop("color", None)
+        return document
 
 
 class RenderParams(BaseModel):
@@ -220,7 +230,6 @@ _CUSTOM_CODES = frozenset(
         "hold_duration_invalid",
         "outline_width_invalid",
         "background_invalid",
-        "background_type_unsupported",
         "total_duration_too_long",
     }
 )

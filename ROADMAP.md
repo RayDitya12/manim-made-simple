@@ -52,7 +52,7 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
 
 ## Phase 4: Extra features
 
-- [ ] **4.1 Transparent background** (WebM and/or MOV), checkerboard preview, download.
+- [x] **4.1 Transparent background** (WebM and/or MOV), checkerboard preview, download.
   Acceptance: output file has an alpha channel (show the `ffprobe` pixel format); verified over a colored background in a video editor or browser.
 - [ ] **4.2 Gradient background** (optional): composite with FFmpeg.
   Acceptance: render with a two-color gradient; screenshot attached.

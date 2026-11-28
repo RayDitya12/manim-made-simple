@@ -476,6 +476,16 @@ video {
   border: 1px solid var(--boundary);
 }
 
+/* Transparent clips (ROADMAP 4.1) have no background of their own, so the frame they
+   sit in shows the checkerboard instead: the one pattern that reads as "this is see-through"
+   in every color scheme. `app.js` sets `data-background` from the form, and the file being
+   played overrides it while a video is on screen. */
+.pane--output[data-background="transparent"] .frame,
+.pane--output[data-background="transparent"] video {
+  background: repeating-conic-gradient(#a8a8a8 0% 25%, #d6d6d6 0% 50%) 0 0 /
+    20px 20px;
+}
+
 /* Reduced motion asks for the movement to stop, not only to slow down, so the repeat count and
    the scrolling go with the durations. The indeterminate `<progress>` keeps animating because
    the page cannot restyle it; `app.js` answers the same query by not starting a video by

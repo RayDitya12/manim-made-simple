@@ -14,7 +14,7 @@ import pytest
 
 from backend.app import app_meta, cache
 from backend.app.models import RenderParams, RenderParamsError
-from backend.app.render import TEMPLATE_VERSION
+from backend.app.render import OUTPUT_EXTENSIONS, TEMPLATE_VERSION
 
 # Versions are pinned in most tests so the expected key below stays meaningful when the
 # app is versioned up or Manim is upgraded.
@@ -125,6 +125,7 @@ def test_unknown_manim_version_is_an_error_not_a_blank(monkeypatch) -> None:
         ("outline_color", "#010101"),
         ("outline_width", 1.0),
         ("background", {"type": "solid", "color": "#101010"}),
+        ("background", {"type": "transparent"}),
         ("quality", "hd"),
     ],
 )
@@ -163,12 +164,34 @@ def test_file_name_is_key_dash_quality_dash_extension() -> None:
     assert cache.VIDEO_NAME_PATTERN.fullmatch(cache.video_file_name(key, "hd"))
 
 
+def test_a_transparent_render_is_named_webm() -> None:
+    """ROADMAP 4.1: the alpha video is WebM, and the cache names it like any other file."""
+    key = key_for(background={"type": "transparent"})
+    assert cache.video_file_name(key, "preview", "webm") == f"{key}-preview.webm"
+    assert cache.VIDEO_NAME_PATTERN.fullmatch(cache.video_file_name(key, "hd", "webm"))
+
+
+def test_the_pattern_only_accepts_the_two_real_extensions() -> None:
+    assert set(OUTPUT_EXTENSIONS) == {"mp4", "webm"}
+    assert cache.VIDEO_NAME_PATTERN.fullmatch(f"{key_for()}-preview.mov") is None
+
+
+@pytest.mark.parametrize("bad_extension", ["", "mov", "MP4", "mkv", "webm "])
+def test_an_extension_outside_the_outputs_is_refused(bad_extension: str) -> None:
+    with pytest.raises(cache.CacheError) as excinfo:
+        cache.video_file_name(key_for(), "preview", bad_extension)
+    assert excinfo.value.code == "extension_invalid"
+
+
 def test_the_name_pattern_reads_a_file_name_back_apart() -> None:
     """The video endpoint (ROADMAP 2.4) needs the groups, not only the yes or no."""
     key = key_for()
     parts = cache.VIDEO_NAME_PATTERN.fullmatch(cache.video_file_name(key, "hd"))
     assert parts is not None
-    assert parts.groups() == (key, "hd")
+    assert parts.groups() == (key, "hd", "mp4")
+    webm_parts = cache.VIDEO_NAME_PATTERN.fullmatch(cache.video_file_name(key, "hd", "webm"))
+    assert webm_parts is not None
+    assert webm_parts.groups() == (key, "hd", "webm")
 
 
 def test_the_stem_is_the_file_name_without_the_extension() -> None:
@@ -246,6 +269,18 @@ def test_find_cached_uses_the_params_quality(tmp_path) -> None:
     stored = tmp_path / f"{key}-hd.mp4"
     stored.write_bytes(b"video")
     assert cache.find_cached(tmp_path, {**DEFAULTS, "quality": "hd"}, **PINNED) == stored.resolve()
+
+
+def test_find_cached_looks_for_the_webm_of_a_transparent_render(tmp_path) -> None:
+    """ROADMAP 4.1: the extension follows the background, so the .mp4 of the solid
+    render of the same text is not offered back as the transparent one."""
+    params = {**DEFAULTS, "background": {"type": "transparent"}}
+    solid = tmp_path / f"{key_for()}-preview.mp4"
+    solid.write_bytes(b"opaque video")
+    assert cache.find_cached(tmp_path, params, **PINNED) is None
+    transparent = tmp_path / f"{key_for(background={'type': 'transparent'})}-preview.webm"
+    transparent.write_bytes(b"alpha video")
+    assert cache.find_cached(tmp_path, params, **PINNED) == transparent.resolve()
 
 
 def test_a_quality_mismatch_is_refused(tmp_path) -> None:

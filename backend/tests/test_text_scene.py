@@ -71,6 +71,12 @@ def test_all_three_animations_are_accepted(scene, animation: str) -> None:
     assert scene.validate_params({"animation": animation})["animation"] == animation
 
 
+def test_transparent_background_is_accepted_without_color(scene) -> None:
+    """ROADMAP 4.1: the template re-validates the same transparent object the API accepts."""
+    params = scene.validate_params({"background": {"type": "transparent"}})
+    assert params["background"] == {"type": "transparent"}
+
+
 @pytest.mark.parametrize("value", [0.5, 5, 10])
 def test_animation_duration_boundaries(scene, value: float) -> None:
     assert scene.validate_params({"animation_duration": value})["animation_duration"] == float(
@@ -126,13 +132,14 @@ def test_outline_width_boundaries(scene, value: float) -> None:
         ({"outline_width": 10.1}, "outline_width_out_of_range"),
         ({"outline_width": -1}, "outline_width_out_of_range"),
         ({"background": "transparent"}, "background_invalid"),
-        ({"background": {"type": "transparent"}}, "background_type_unsupported"),
+        ({"background": {"type": "transparent", "color": "#FFFFFF"}}, "background_invalid"),
         (
             {"background": {"type": "gradient", "colors": ["#000000", "#FFFFFF"]}},
             "background_invalid",
         ),
         ({"background": {"type": "solid", "color": "#12"}}, "background_color_invalid"),
         ({"background": {"type": "solid", "extra": 1}}, "params_field_unknown"),
+        ({"background": {"type": "transparent", "extra": 1}}, "params_field_unknown"),
         ({"quality": "4k"}, "quality_invalid"),
         ({"typo_field": 1}, "params_field_unknown"),
     ],

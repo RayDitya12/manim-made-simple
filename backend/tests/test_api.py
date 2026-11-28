@@ -221,18 +221,37 @@ def test_options_defaults_are_the_spec_defaults(options: dict[str, Any]) -> None
     }
 
 
-def test_options_offer_both_background_types_with_their_extensions(options: dict[str, Any]) -> None:
-    """ROADMAP 4.1: transparent is selectable, and each type names the file it renders into."""
+def test_options_offer_every_background_type_with_its_extension(
+    options: dict[str, Any],
+) -> None:
+    """ROADMAP 4.1 and 4.2: each type names the file it renders into and its color count."""
     assert {item["id"]: item["available"] for item in options["background_types"]} == {
         "solid": True,
         "transparent": True,
+        "gradient": True,
     }
     assert {item["id"]: item["extension"] for item in options["background_types"]} == {
         "solid": "mp4",
         "transparent": "webm",
+        "gradient": "mp4",
+    }
+    assert {item["id"]: item["color_count"] for item in options["background_types"]} == {
+        "solid": 1,
+        "transparent": 0,
+        "gradient": 2,
     }
     params = parse_params({**options["defaults"], "background": {"type": "transparent"}})
     assert params.model_dump()["background"] == {"type": "transparent"}
+    gradient = parse_params(
+        {
+            **options["defaults"],
+            "background": {"type": "gradient", "colors": ["#000000", "#FFFFFF"]},
+        }
+    )
+    assert gradient.model_dump()["background"] == {
+        "type": "gradient",
+        "colors": ["#000000", "#FFFFFF"],
+    }
 
 
 def test_options_body_is_strict_json(options: dict[str, Any]) -> None:

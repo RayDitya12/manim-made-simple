@@ -11,7 +11,9 @@ Three kinds of check, in this order:
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
 import sys
 import tempfile
 import time
@@ -212,6 +214,109 @@ def test_the_format_flag_follows_the_file_name_extension() -> None:
 def test_extension_follows_the_background_type() -> None:
     assert render.extension_for_background("solid") == "mp4"
     assert render.extension_for_background("transparent") == "webm"
+    assert render.extension_for_background("gradient") == "mp4"
+    assert render.alpha_extension_for_background("gradient") == "webm"
+
+
+# ------------------------------------------------------- gradient composite
+
+
+def test_gradient_source_is_a_deterministic_geq_ramp() -> None:
+    """The nullsrc+geq chain of ROADMAP 4.2: one expression per channel, no gradients filter."""
+    source = render.build_gradient_source(_preset(), ["#FF0000", "#0000FF"], 1.5)
+    assert source.startswith("nullsrc=s=854x480:r=15:d=3.5,format=gbrp,geq=")
+    # slope = 255 / (480 - 1), applied to Y from the top row down.
+    assert source.endswith("geq=r='255-0.532359*Y':g='0+0*Y':b='0+0.532359*Y'")
+
+
+def test_gradient_source_only_leaves_parsed_numbers_of_the_colors_into_the_graph() -> None:
+    source = render.build_gradient_source(_preset(), ["#123456", "#ABCDEF"], 1.0)
+    assert "#" not in source
+    assert "r='18+0.319415*Y'" in source, "0x12 (18) -> 0xAB (171) over 479 rows"
+
+
+def test_composite_command_decodes_alpha_then_writes_plain_mp4() -> None:
+    command = render.build_composite_command(
+        "ffmpeg", _preset(), ["#FF0000", "#0000FF"], 1.5, Path("work/alpha.webm"), Path("out.mp4")
+    )
+    first_input = command.index("-f") + 1
+    assert command[first_input] == "lavfi"
+    alpha_decoder = command.index("libvpx-vp9")
+    source_argument = command.index(str(Path("work/alpha.webm")))
+    assert alpha_decoder < source_argument, "the decoder flag must precede input 1"
+    graph = command[command.index("-filter_complex") + 1]
+    assert "overlay=0:0:eof_action=endall" in graph
+    codecs = [command[i + 1] for i, part in enumerate(command) if part == "-c:v"]
+    assert codecs == ["libvpx-vp9", "libx264"], "decoder first, output encoder last"
+    assert command[-2:] == ["-an", "out.mp4"]
+    assert not any(part.startswith("-shortest") for part in command)
+
+
+def test_gradient_without_ffmpeg_never_starts_manim(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(render.subprocess, "Popen", _refuse_to_spawn)
+    monkeypatch.setenv(render.FFMPEG_ENV_VAR, str(tmp_path / "not-here" / "ffmpeg.exe"))
+    with pytest.raises(render.RenderError) as excinfo:
+        render_video(
+            {"text": "Ramp", "background": {"type": "gradient", "colors": ["#000000", "#FFFFFF"]}},
+            tmp_path / "out",
+            "noftb",
+        )
+    assert excinfo.value.code == "ffmpeg_missing"
+    assert not (tmp_path / "out").exists()
+
+
+def test_falling_back_to_the_path_lookup_finds_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(render.FFMPEG_ENV_VAR, raising=False)
+    monkeypatch.setattr(render.shutil, "which", lambda _name: None)
+    with pytest.raises(render.RenderError) as excinfo:
+        render._resolve_ffmpeg()
+    assert excinfo.value.code == "ffmpeg_missing"
+
+
+def test_gradient_moves_the_alpha_clip_then_composites(
+    fake_manim: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The finished MP4 is what render_video returns; the intermediate never reaches the cache."""
+    calls: list[dict[str, object]] = []
+
+    def fake_composite(
+        ffmpeg: str,
+        preset: render.QualityPreset,
+        colors: list[str],
+        duration: float,
+        source: Path,
+        destination: Path,
+        output_dir: Path,
+        stem: str,
+    ) -> None:
+        calls.append({"source": source, "colors": colors, "duration": duration})
+        assert source.name == render.ALPHA_INTERMEDIATE
+        assert source.is_file(), "the alpha clip was moved out of the media tree"
+        Path(destination).write_bytes(b"mp4")
+
+    monkeypatch.setenv("FAKE_BEHAVIOUR", "produce")
+    monkeypatch.setenv(render.FFMPEG_ENV_VAR, str(fake_manim / "fake_manim.py"))
+    monkeypatch.setattr(render, "_composite_gradient", fake_composite)
+    video = render_video(
+        {
+            "text": "Ramp",
+            "animation_duration": 1.0,
+            "hold_duration": 0.5,
+            "background": {"type": "gradient", "colors": ["#FF0000", "#0000FF"]},
+        },
+        fake_manim / "out",
+        "ramped",
+    )
+    assert video == fake_manim / "out" / "ramped.mp4"
+    (call,) = calls
+    assert call["colors"] == ["#FF0000", "#0000FF"]
+    assert call["duration"] == 1.5
+    assert Path(call["source"]).name == render.ALPHA_INTERMEDIATE
+    assert not list((fake_manim / "out").glob("*.webm"))
 
 
 def test_scene_template_is_where_render_expects_it() -> None:
@@ -367,6 +472,66 @@ def test_renders_a_one_second_real_preview_clip(tmp_path: Path) -> None:
     assert _lit_pixels(frames[len(frames) // 3]) < _lit_pixels(frames[-1]), (
         "Write must reveal the text over time"
     )
+
+
+def _ffmpeg_cli() -> str | None:
+    """The FFmpeg binary a real composite test may use, or None to skip."""
+    return os.environ.get(render.FFMPEG_ENV_VAR, "").strip() or shutil.which("ffmpeg")
+
+
+@pytest.mark.skipif(_ffmpeg_cli() is None, reason="the gradient composite needs the FFmpeg CLI")
+def test_renders_a_real_two_color_gradient(tmp_path: Path) -> None:
+    """ROADMAP 4.2 acceptance: a finished MP4 whose background is the requested ramp."""
+    video = render_video(
+        {
+            "text": "Ramp",
+            "animation": "write",
+            "animation_duration": 1,
+            "hold_duration": 0.5,
+            "text_color": "#FFFFFF",
+            "background": {"type": "gradient", "colors": ["#FF0000", "#0000FF"]},
+            "quality": "preview",
+        },
+        tmp_path,
+        "real-gradient",
+    )
+    assert video == tmp_path / "real-gradient.mp4"
+    assert not list(tmp_path.glob("*.webm")), "the alpha intermediate stays out of the cache"
+    assert _leftover_work_dirs() == set()
+
+    with av.open(str(video)) as container:
+        stream = container.streams.video[0]
+        assert (stream.width, stream.height) == (854, 480)
+        frames = [frame.to_ndarray(format="rgb24") for frame in container.decode(stream)]
+
+    assert 15 <= len(frames) <= 30
+    middle = frames[len(frames) // 2]
+    top = middle[3, 3].astype(int)
+    bottom = middle[-4, 3].astype(int)
+    assert top[0] > 200 and top[2] < 60, f"the top row must read as red, got {top}"
+    assert bottom[2] > 200 and bottom[0] < 60, f"the bottom row must read as blue, got {bottom}"
+    assert _lit_pixels(frames[-1]) > 500, "the text renders over the gradient"
+
+
+@pytest.mark.skipif(_ffmpeg_cli() is None, reason="the gradient composite needs the FFmpeg CLI")
+def test_the_gradient_composite_is_deterministic(tmp_path: Path) -> None:
+    """Two renders of the same parameters must agree pixel-for-pixel on the background."""
+    params = {
+        "text": "Ramp",
+        "animation_duration": 0.5,
+        "hold_duration": 0,
+        "background": {"type": "gradient", "colors": ["#FF0000", "#0000FF"]},
+        "quality": "preview",
+    }
+    rows: list[list[tuple[int, int, int]]] = []
+    for run in ("first", "second"):
+        video = render_video(params, tmp_path, f"twice-{run}")
+        with av.open(str(video)) as container:
+            stream = container.streams.video[0]
+            frames = [frame.to_ndarray(format="rgb24") for frame in container.decode(stream)]
+        middle = frames[len(frames) // 2]
+        rows.append([tuple(int(v) for v in middle[y, 3]) for y in (3, 120, 240, 360, 476)])
+    assert rows[0] == rows[1]
 
 
 def test_real_render_writes_a_file_the_api_can_serve(tmp_path: Path) -> None:

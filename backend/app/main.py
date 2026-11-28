@@ -55,6 +55,7 @@ from backend.app import app_meta, cache, data_dir, jobs, security, videos, webui
 from backend.app.models import (
     ANIMATIONS,
     FONTS,
+    GRADIENT,
     HEX_COLOR_PATTERN,
     NUMERIC_RANGES,
     SOLID,
@@ -71,12 +72,21 @@ from scripts import check_env
 
 logger = logging.getLogger("mms.api")
 
-#: Background types the UI may offer (SPEC.md section 5, ROADMAP 4.1). Each names the
-#: file extension its render arrives in, because a transparent clip leaves MP4 for
-#: WebM/VP9 to carry the alpha channel (SPEC.md section 7).
+#: Background types the UI may offer (SPEC.md section 5, ROADMAP 4.1 and 4.2). Each
+#: names the file extension its finished render arrives in -- a transparent clip
+#: leaves MP4 for WebM/VP9 to carry the alpha channel -- and how many colors the UI
+#: shows for it: a gradient is the two-color ramp of SPEC.md section 7, composited
+#: with FFmpeg into an MP4 like a solid background.
 BACKGROUND_TYPES: tuple[dict[str, Any], ...] = (
-    {"id": SOLID, "available": True, "extension": OUTPUT_EXTENSION},
-    {"id": TRANSPARENT, "available": True, "extension": TRANSPARENT_EXTENSION},
+    {"id": SOLID, "available": True, "extension": OUTPUT_EXTENSION, "color_count": 1},
+    {"id": TRANSPARENT, "available": True, "extension": TRANSPARENT_EXTENSION, "color_count": 0},
+    {
+        "id": GRADIENT,
+        "available": True,
+        "extension": OUTPUT_EXTENSION,
+        "color_count": 2,
+        "default_colors": ["#000000", "#FFFFFF"],
+    },
 )
 
 

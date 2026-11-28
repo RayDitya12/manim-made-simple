@@ -240,8 +240,12 @@ def test_total_duration_cap_is_enforced(models: Any, monkeypatch: pytest.MonkeyP
         ({"background": "transparent"}, "background_invalid"),
         ({"background": {"type": "transparent", "color": "#FFFFFF"}}, "background_invalid"),
         (
-            {"background": {"type": "gradient", "colors": ["#000000", "#FFFFFF"]}},
-            "background_type_invalid",
+            {"background": {"type": "gradient", "colors": ["#000000"]}},
+            "background_invalid",
+        ),
+        (
+            {"background": {"type": "gradient", "color": "#000000"}},
+            "background_invalid",
         ),
         ({"background": {"type": 5}}, "background_type_invalid"),
         ({"background": {"type": None}}, "background_type_invalid"),

@@ -91,7 +91,7 @@ The UI form and the API use exactly this schema. The backend exposes the allowed
 | `text_color` | string | `^#[0-9A-Fa-f]{6}$` | `#FFFFFF` |
 | `outline_color` | string | same regex | `#000000` |
 | `outline_width` | number | 0 to 10 (0 = no outline) | 0 |
-| `background` | object | `{"type":"solid","color":"#RRGGBB"}` or `{"type":"transparent"}` (transparent from Phase 4) | solid `#000000` |
+| `background` | object | `{"type":"solid","color":"#RRGGBB"}`, `{"type":"transparent"}` (transparent from Phase 4), or `{"type":"gradient","colors":["#RRGGBB","#RRGGBB"]}` — exactly two colors, a vertical ramp from the first (top) to the second (bottom) | solid `#000000` |
 | `quality` | enum | `preview` (854x480, 15 fps) or `hd` (1920x1080, 60 fps) | `preview` |
 
 Total video length (animation + hold) must not exceed 20 seconds. Reject anything outside these rules with HTTP 422 and an error `code` (see section 6).
@@ -134,13 +134,13 @@ Behavior:
 - Pass parameters to the template as a **JSON file** whose path is given in an env var (`MTS_PARAMS`). The template reads and re-validates it. Parameters are never interpolated into source code or command strings.
 - Resolution and fps come from the quality preset (`-r W,H --fps N` or equivalent; verify flags).
 - Transparent background (Phase 4): WebM (VP9 with alpha) and/or MOV (ProRes 4444) through Manim's transparent mode. Browser playback of transparent video is inconsistent (notably Safari), so the UI shows it over a checkerboard and offers the file for download.
-- Gradient background (Phase 4, optional): render transparent, then composite over a generated gradient with FFmpeg.
+- Gradient background (Phase 4, optional): render transparent, then composite over a generated gradient with FFmpeg. The gradient is a vertical linear ramp between the two chosen colors, generated per pixel (`geq`), because the `gradients` filter renders a different ramp on each run of the same command line. The finished file is an MP4 like a solid background; the alpha WebM is only an intermediate. The FFmpeg command line binary is found through the `MTS_FFMPEG` environment variable, falling back to PATH; when neither has it, the render fails with `ffmpeg_missing`.
 - On Windows, launch child processes without a console window.
 
 ## 8. UI requirements
 
 - One screen. Left: settings form. Right: video player and actions.
-- Controls: text box, animation dropdown, duration sliders with numeric input, font dropdown, three color pickers (text, outline, background) plus an outline width slider, background mode (solid / transparent), a **Generate preview** button, and a **Download HD** button.
+- Controls: text box, animation dropdown, duration sliders with numeric input, font dropdown, three color pickers (text, outline, background) plus an outline width slider, background mode (solid / transparent / gradient) with a second color picker for the gradient, a **Generate preview** button, and a **Download HD** button.
 - Show a clear loading state and a cancel button while rendering. Disable Generate while a job is running.
 - After a render finishes, play the video inline with standard controls and keep all settings so the user can tweak and render again.
 - Show a progress message, not a fake percentage (render progress is not reliably known).

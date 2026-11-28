@@ -22,7 +22,8 @@ Run it by hand with a hand-written parameters file::
 
     MTS_PARAMS=params.json manim render -r 854,480 --fps 15 text_scene.py MmsTextScene
 
-A ``{"type": "transparent"}`` background needs the WebM alpha route (ROADMAP 4.1),
+A ``{"type": "transparent"}`` background, and the ``{"type": "gradient"}`` background
+of ROADMAP 4.2 before its FFmpeg composite, need the WebM alpha route (ROADMAP 4.1),
 which adds ``-t --format webm`` to that command::
 
     MTS_PARAMS=params.json manim render -t --format webm -r 854,480 --fps 15 \
@@ -58,7 +59,15 @@ BUNDLED_FONTS: tuple[str, ...] = (
 )
 SOLID = "solid"
 TRANSPARENT = "transparent"
-BACKGROUND_TYPES: tuple[str, ...] = (SOLID, TRANSPARENT)
+GRADIENT = "gradient"
+GRADIENT_COLORS = 2
+BACKGROUND_TYPES: tuple[str, ...] = (SOLID, TRANSPARENT, GRADIENT)
+
+#: Background types whose render leaves the frame see-through: transparent keeps it that
+#: way, a gradient gets its colors back in the FFmpeg composite step (ROADMAP 4.2), so
+#: the template treats both as a transparent Manim render and paints nothing behind the
+#: text itself.
+ALPHA_TYPES: tuple[str, ...] = (TRANSPARENT, GRADIENT)
 
 TEXT_MAX_CHARS = 100
 TEXT_MAX_LINES = 3
@@ -172,18 +181,20 @@ def _validated_font(value: Any) -> str:
     return value
 
 
-def _validated_background(value: Any) -> dict[str, str]:
+def _validated_background(value: Any) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ParamsError(
             "background_invalid",
-            'background must be an object like {"type": "solid", "color": "#000000"} '
-            'or {"type": "transparent"}.',
+            'background must be an object like {"type": "solid", "color": "#000000"}, '
+            '{"type": "transparent"}, or {"type": "gradient", '
+            '"colors": ["#000000", "#FFFFFF"]}.',
         )
     kind = value.get("type", SOLID)
     if kind not in BACKGROUND_TYPES:
         raise ParamsError(
             "background_invalid",
-            f'background type must be "{SOLID}" or "{TRANSPARENT}", got {kind!r}.',
+            f"background type must be {', '.join(f'{t!r}' for t in BACKGROUND_TYPES)}, "
+            f"got {kind!r}.",
         )
     if kind == TRANSPARENT:
         if "color" in value:
@@ -195,6 +206,31 @@ def _validated_background(value: Any) -> dict[str, str]:
                 f"unknown background fields: {', '.join(unknown)}.",
             )
         return {"type": TRANSPARENT}
+    if kind == GRADIENT:
+        if "color" in value:
+            raise ParamsError(
+                "background_invalid",
+                "a gradient background has colors, not a single color.",
+            )
+        unknown = sorted(set(value) - {"type", "colors"})
+        if unknown:
+            raise ParamsError(
+                "params_field_unknown",
+                f"unknown background fields: {', '.join(unknown)}.",
+            )
+        raw_colors = value.get("colors")
+        if not isinstance(raw_colors, list) or len(raw_colors) != GRADIENT_COLORS:
+            raise ParamsError(
+                "background_invalid",
+                f"a gradient background has exactly {GRADIENT_COLORS} colors.",
+            )
+        colors = [
+            _validated_color(f"background_colors_{index}", color)
+            for index, color in enumerate(raw_colors)
+        ]
+        return {"type": GRADIENT, "colors": colors}
+    if "colors" in value:
+        raise ParamsError("background_invalid", "only a gradient background has colors.")
     unknown = sorted(set(value) - {"type", "color"})
     if unknown:
         raise ParamsError(
@@ -335,11 +371,12 @@ class MmsTextScene(Scene):
         self.params: dict[str, Any] = load_params(params_file_from_env())
         register_bundled_font(self.params["font"])
         background = self.params["background"]
-        if background["type"] == TRANSPARENT:
+        if background["type"] in ALPHA_TYPES:
             # The alpha channel comes from ``-t`` / ``--transparent``, which must
             # already be on the command line: the camera sizes its pixel array
             # when the scene is built, so raising the flag here would be too late
-            # and the video would come out opaque.
+            # and the video would come out opaque. A gradient arrives here the same
+            # way; its colors are added back by the composite step (ROADMAP 4.2).
             if not config.transparent:
                 raise ParamsError(
                     "background_flag_missing",

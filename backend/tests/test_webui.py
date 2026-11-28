@@ -403,7 +403,7 @@ def test_every_advertised_quality_has_a_label(quality: str, locales: Any) -> Non
 
 def test_every_background_type_has_a_label(locales: Any) -> None:
     payload = api_main.options_payload()
-    assert len(payload["background_types"]) == 2
+    assert len(payload["background_types"]) == 3
     for entry in payload["background_types"]:
         for name, messages in locales.items():
             assert f"option.background.{entry['id']}" in messages, name
@@ -624,7 +624,8 @@ def test_a_remembered_value_is_used_only_if_the_options_still_allow_it() -> None
     since moved must not push an unusable value into a render request."""
     source = app_source()
     assert "allowedValue(name, value)" in source
-    assert "stored.background?.type" in source
+    assert "stored.background ?? {}" in source
+    assert "background.type === GRADIENT_BACKGROUND" in source
     assert "options.hex_color_pattern" in source
     assert 'value.split("\\n").length <= limits.max_lines' in source
 

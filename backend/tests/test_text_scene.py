@@ -134,7 +134,11 @@ def test_outline_width_boundaries(scene, value: float) -> None:
         ({"background": "transparent"}, "background_invalid"),
         ({"background": {"type": "transparent", "color": "#FFFFFF"}}, "background_invalid"),
         (
-            {"background": {"type": "gradient", "colors": ["#000000", "#FFFFFF"]}},
+            {"background": {"type": "gradient", "colors": ["#000000"]}},
+            "background_invalid",
+        ),
+        (
+            {"background": {"type": "gradient", "color": "#000000"}},
             "background_invalid",
         ),
         ({"background": {"type": "solid", "color": "#12"}}, "background_color_invalid"),

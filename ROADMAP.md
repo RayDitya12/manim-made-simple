@@ -54,7 +54,7 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
 
 - [x] **4.1 Transparent background** (WebM and/or MOV), checkerboard preview, download.
   Acceptance: output file has an alpha channel (show the `ffprobe` pixel format); verified over a colored background in a video editor or browser.
-- [ ] **4.2 Gradient background** (optional): composite with FFmpeg.
+- [x] **4.2 Gradient background** (optional): composite with FFmpeg.
   Acceptance: render with a two-color gradient; screenshot attached.
 - [ ] **4.3 Presets**: a few ready-made style presets in the UI (intro title, lower third, subtitle) as plain JSON in the repo.
   Acceptance: selecting a preset fills the form; rendering each produces a valid video.

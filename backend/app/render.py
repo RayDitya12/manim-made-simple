@@ -9,6 +9,10 @@ The pipeline is fixed by the spec and has exactly three steps:
 3. run Manim as a child process from an argument list, with the quality preset's
    timeout, and move the finished MP4 into the caller's output directory.
 
+A gradient background (ROADMAP 4.2) adds a fourth step before the move: Manim's
+alpha WebM stays in the throwaway directory, and an FFmpeg composite command writes
+the finished MP4 over a generated two-color gradient.
+
 ``params`` is a plain mapping, not a model: callers validate at their own edge and
 pass ``RenderParams.model_dump()``. The template re-validates the same document a
 second time inside its own process.
@@ -36,11 +40,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from backend.app.models import TRANSPARENT, RenderParamsError, parse_params
+from backend.app.models import GRADIENT, TRANSPARENT, RenderParamsError, parse_params
 
 logger = logging.getLogger("mms.render")
 
 PARAMS_ENV_VAR = "MTS_PARAMS"
+#: Absolute path to the FFmpeg binary the gradient composite step runs. Packaged
+#: builds point this at the runtime fetched by ROADMAP 6.3; during development an
+#: unset variable falls back to `ffmpeg` on PATH (SPEC.md section 7: never PATH for
+#: the packaged app).
+FFMPEG_ENV_VAR = "MTS_FFMPEG"
 SCENE_PATH = Path(__file__).resolve().parents[1] / "scenes" / "text_scene.py"
 SCENE_CLASS = "MmsTextScene"
 OUTPUT_EXTENSION = "mp4"
@@ -50,6 +59,16 @@ OUTPUT_EXTENSION = "mp4"
 #: writes yuva420p VP9 whose alpha needs the libvpx-vp9 decoder to read back.
 TRANSPARENT_EXTENSION = "webm"
 OUTPUT_EXTENSIONS: tuple[str, ...] = (OUTPUT_EXTENSION, TRANSPARENT_EXTENSION)
+
+#: The WebM a gradient render produces is only the alpha intermediate: SPEC.md
+#: section 7 composites it over an FFmpeg-generated gradient, and the finished clip
+#: is the opaque MP4 that step writes.
+ALPHA_INTERMEDIATE = "alpha.webm"
+#: Extra seconds the gradient source runs past the text's own length; the overlay's
+#: ``eof_action=endall`` stops the output with the alpha clip, so the generator only
+#: needs to outlast it (verified against Manim 0.22.1 WebM, which carries no duration
+#: metadata of its own).
+GRADIENT_SOURCE_SLACK_SECONDS = 2.0
 
 #: VP9 encodes far slower than x264 by default; these two options keep a transparent
 #: preview inside its timeout without a visible quality loss on flat text (verified
@@ -63,8 +82,21 @@ TRANSPARENT_ENCODER_OPTIONS: tuple[str, ...] = (
 
 
 def extension_for_background(kind: str) -> str:
-    """The video extension one SPEC.md section 5 background type renders into."""
+    """The video extension one SPEC.md section 5 background type finishes in.
+
+    A gradient clip ends as an MP4: its transparent WebM is an intermediate the
+    composite step consumes, never a file the cache or the UI sees (ROADMAP 4.2).
+    """
     return TRANSPARENT_EXTENSION if kind == TRANSPARENT else OUTPUT_EXTENSION
+
+
+def alpha_extension_for_background(kind: str) -> str:
+    """The extension Manim itself writes for one background type.
+
+    Transparent and gradient renders both leave Manim as WebM/VP9 alpha; only for
+    the transparent type is that also the finished file.
+    """
+    return TRANSPARENT_EXTENSION if kind in (TRANSPARENT, GRADIENT) else OUTPUT_EXTENSION
 
 
 #: What the template produces, not what its source looks like. Bump this when a change
@@ -112,18 +144,23 @@ def render_video(params: Mapping[str, Any], output_dir: Path, file_stem: str) ->
     """Validate ``params``, render them with Manim, and return the finished clip's path.
 
     The finished clip is written next to ``output_dir / file_stem`` under the extension
-    :func:`extension_for_background` picks for the background type, and returned.
+    :func:`extension_for_background` picks for the background type, and returned. A
+    gradient background takes the two-step route of SPEC.md section 7: Manim renders the
+    alpha WebM, then FFmpeg composites it over a generated gradient into the MP4.
     Raises :class:`RenderParamsError` for input outside SPEC.md section 5 and
     :class:`RenderError` when the render itself does not produce a file.
     """
     validated = parse_params(dict(params))
     preset = QUALITY_PRESETS[validated.quality]
-    transparent = validated.background.type == TRANSPARENT
+    kind = validated.background.type
+    needs_alpha = kind in (TRANSPARENT, GRADIENT)
     stem = _validated_stem(file_stem)
-    file_name = f"{stem}.{extension_for_background(validated.background.type)}"
+    final_name = f"{stem}.{extension_for_background(kind)}"
+    manim_name = f"{stem}.{alpha_extension_for_background(kind)}"
+    ffmpeg = _resolve_ffmpeg() if kind == GRADIENT else None
     destination_dir = Path(output_dir)
     destination_dir.mkdir(parents=True, exist_ok=True)
-    destination = destination_dir / file_name
+    destination = destination_dir / final_name
 
     work_dir = Path(tempfile.mkdtemp(prefix="mms-render-"))
     try:
@@ -133,7 +170,7 @@ def render_video(params: Mapping[str, Any], output_dir: Path, file_stem: str) ->
             encoding="utf-8",
         )
         media_dir = work_dir / "media"
-        command = build_manim_command(preset, media_dir, file_name, transparent=transparent)
+        command = build_manim_command(preset, media_dir, manim_name, transparent=needs_alpha)
         outcome = _run_manim(command, params_path, work_dir, preset.timeout_seconds)
         if outcome.timed_out:
             raise _failure(
@@ -152,7 +189,7 @@ def render_video(params: Mapping[str, Any], output_dir: Path, file_stem: str) ->
                 "render_failed",
                 "the video could not be rendered.",
             )
-        produced = _find_output(media_dir, file_name)
+        produced = _find_output(media_dir, manim_name)
         if produced is None:
             raise _failure(
                 destination_dir,
@@ -161,11 +198,182 @@ def render_video(params: Mapping[str, Any], output_dir: Path, file_stem: str) ->
                 "render_output_missing",
                 "the video file could not be created.",
             )
+        if kind == GRADIENT:
+            assert ffmpeg is not None
+            intermediate = work_dir / ALPHA_INTERMEDIATE
+            shutil.move(str(produced), str(intermediate))
+            _composite_gradient(
+                ffmpeg,
+                preset,
+                validated.background.colors or [],
+                validated.animation_duration + validated.hold_duration,
+                intermediate,
+                destination,
+                destination_dir,
+                stem,
+            )
+            logger.info(
+                "rendered %s (%s quality, gradient background)",
+                destination,
+                validated.quality,
+            )
+            return destination
         shutil.move(str(produced), str(destination))
         logger.info("rendered %s (%s quality)", destination, validated.quality)
         return destination
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def _resolve_ffmpeg() -> str:
+    """The FFmpeg binary the gradient composite step may run (SPEC.md section 7).
+
+    ``MTS_FFMPEG`` is the packaged build's answer (ROADMAP 6.3 fetches the runtime,
+    6.4 forbids PATH there); development falls back to a plain ``ffmpeg`` lookup.
+    A gradient render is the one route that truly needs the CLI: PyAV's libraries
+    encode the clips but no composite command can be built from them here.
+    """
+    configured = os.environ.get(FFMPEG_ENV_VAR, "").strip()
+    executable = configured or (shutil.which("ffmpeg") or "")
+    if not executable or not Path(executable).is_file():
+        raise RenderError(
+            "ffmpeg_missing",
+            "a gradient background needs the FFmpeg program, which is not installed.",
+        )
+    return executable
+
+
+def _channel_expression(low: int, high: int, height: int) -> str:
+    """``start+slope*Y`` interpolating one channel top (low) to bottom (high)."""
+    slope = (high - low) / (height - 1)
+    return f"{low:g}{slope:+g}*Y"
+
+
+def build_gradient_source(preset: QualityPreset, colors: list[str], duration: float) -> str:
+    """The lavfi source string for one vertical two-color gradient.
+
+    ``geq`` computes every pixel from ``start+slope*Y``, so the ramp is a plain
+    expression over the row number. The ``gradients`` filter looks like the direct
+    choice, but its slice-threaded interpolation renders a different ramp geometry on
+    each run of the same command line (observed three ways on FFmpeg 9.1, even with
+    ``-filter_threads 1``), which a render cache cannot tolerate.
+
+    ``colors`` are SPEC.md section 5 hex strings, validated before they get here; only
+    the integers parsed from them enter the filtergraph, and the file path and every
+    other argument stay out of it.
+    """
+    width, height = preset.width, preset.height
+    top = int(colors[0].lstrip("#"), 16)
+    bottom = int(colors[1].lstrip("#"), 16)
+    channels = ":".join(
+        f"{name}='{_channel_expression((top >> shift) & 0xFF, (bottom >> shift) & 0xFF, height)}'"
+        for name, shift in (("r", 16), ("g", 8), ("b", 0))
+    )
+    return (
+        f"nullsrc=s={width}x{height}:r={preset.fps}"
+        f":d={duration + GRADIENT_SOURCE_SLACK_SECONDS:g},format=gbrp,geq={channels}"
+    )
+
+
+def build_composite_command(
+    ffmpeg: str,
+    preset: QualityPreset,
+    colors: list[str],
+    duration: float,
+    source: Path,
+    destination: Path,
+) -> list[str]:
+    """Return the FFmpeg argument list compositing an alpha clip over a gradient.
+
+    Never a shell string (AGENTS.md section 5). ``-c:v libvpx-vp9`` before the second
+    input is what makes Manim's WebM alpha visible: FFmpeg's native VP9 decoder drops
+    the alpha plane (the fact ROADMAP 4.1 recorded with ffprobe). ``endall`` ends the
+    output with the alpha clip even though the gradient source runs a little longer,
+    because Manim's WebM carries no duration metadata for ``-shortest`` to read.
+    """
+    return [
+        ffmpeg,
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-f",
+        "lavfi",
+        "-i",
+        build_gradient_source(preset, colors, duration),
+        "-c:v",
+        "libvpx-vp9",
+        "-i",
+        str(source),
+        "-filter_complex",
+        "[0:v][1:v]overlay=0:0:eof_action=endall",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-an",
+        str(destination),
+    ]
+
+
+def _composite_gradient(
+    ffmpeg: str,
+    preset: QualityPreset,
+    colors: list[str],
+    duration: float,
+    source: Path,
+    destination: Path,
+    output_dir: Path,
+    stem: str,
+) -> None:
+    """Run the two-color gradient composite of SPEC.md section 7 over the alpha clip."""
+    command = build_composite_command(ffmpeg, preset, colors, duration, source, destination)
+    run_kwargs: dict[str, Any] = {
+        "stdin": subprocess.DEVNULL,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+        "timeout": preset.timeout_seconds,
+    }
+    if os.name == "nt":
+        run_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        completed = subprocess.run(command, check=False, **run_kwargs)
+    except subprocess.TimeoutExpired:
+        raise _failure(
+            output_dir,
+            f"{stem}-composite",
+            "",
+            "render_timeout",
+            f"the render took longer than {preset.timeout_seconds:g} seconds and was stopped.",
+            {"limit": preset.timeout_seconds},
+        ) from None
+    except OSError as exc:
+        raise _failure(
+            output_dir,
+            f"{stem}-composite",
+            str(exc),
+            "render_failed",
+            "the video could not be rendered.",
+        ) from exc
+    if completed.returncode != 0:
+        raise _failure(
+            output_dir,
+            f"{stem}-composite",
+            completed.output or "",
+            "render_failed",
+            "the video could not be rendered.",
+        )
+    if not destination.is_file() or destination.stat().st_size == 0:
+        raise _failure(
+            output_dir,
+            f"{stem}-composite",
+            completed.output or "",
+            "render_output_missing",
+            "the video file could not be created.",
+        )
 
 
 def _failure(
@@ -321,6 +529,8 @@ def _write_failure_log(output_dir: Path, stem: str, output: str) -> Path | None:
 
 
 __all__ = [
+    "ALPHA_INTERMEDIATE",
+    "FFMPEG_ENV_VAR",
     "MANIM_COMMAND",
     "OUTPUT_EXTENSION",
     "OUTPUT_EXTENSIONS",
@@ -333,6 +543,9 @@ __all__ = [
     "SCENE_PATH",
     "TEMPLATE_VERSION",
     "QualityPreset",
+    "alpha_extension_for_background",
+    "build_composite_command",
+    "build_gradient_source",
     "build_manim_command",
     "extension_for_background",
     "render_video",

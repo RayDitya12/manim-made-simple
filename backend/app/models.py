@@ -63,6 +63,11 @@ HEX_COLOR_PATTERN = r"^#[0-9A-Fa-f]{6}$"
 
 SOLID = "solid"
 TRANSPARENT = "transparent"
+GRADIENT = "gradient"
+
+#: A gradient background is always two colors (SPEC.md section 7, ROADMAP 4.2): the
+#: first is the top of a vertical linear ramp, the second the bottom.
+GRADIENT_COLORS = 2
 
 TEXT_DEFAULT = "Hello World"
 ANIMATION_DEFAULT = "write"
@@ -111,35 +116,61 @@ def _number_validator(field: str) -> Callable[[Any], Any]:
 
 
 class Background(BaseModel):
-    """The ``background`` object: ``{"type": "solid", "color": "#RRGGBB"}`` or
-    ``{"type": "transparent"}`` (SPEC.md section 5, ROADMAP 4.1).
+    """The ``background`` object: ``{"type": "solid", "color": "#RRGGBB"}``,
+    ``{"type": "transparent"}`` (ROADMAP 4.1), or ``{"type": "gradient",
+    "colors": ["#RRGGBB", "#RRGGBB"]}`` (ROADMAP 4.2).
 
     A transparent background carries no color, and the spec's transparent object has
     no ``color`` key either: one sent along with it is rejected rather than silently
     dropped, and the validator that serializes away the default is the same rule seen
-    from the other side.
+    from the other side. A gradient is the mirror image of that rule: exactly two
+    ``colors`` and no single ``color``.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    type: Literal["solid", "transparent"] = SOLID
+    type: Literal["solid", "transparent", "gradient"] = SOLID
     color: HexColor = BACKGROUND_COLOR_DEFAULT
+    colors: list[HexColor] | None = None
 
     @model_validator(mode="before")
     @classmethod
-    def _transparent_has_no_color(cls, data: Any) -> Any:
-        if isinstance(data, dict) and data.get("type") == TRANSPARENT and "color" in data:
+    def _check_fields_per_type(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        kind = data.get("type")
+        if kind == TRANSPARENT and "color" in data:
             raise PydanticCustomError(
                 "background_invalid",
                 "a transparent background has no color.",
+            )
+        if kind == GRADIENT:
+            if "color" in data:
+                raise PydanticCustomError(
+                    "background_invalid",
+                    "a gradient background has colors, not a single color.",
+                )
+            if not isinstance(data.get("colors"), list) or len(data.get("colors") or []) != (
+                GRADIENT_COLORS
+            ):
+                raise PydanticCustomError(
+                    "background_invalid",
+                    f"a gradient background has exactly {GRADIENT_COLORS} colors.",
+                )
+        elif "colors" in data:
+            raise PydanticCustomError(
+                "background_invalid",
+                "only a gradient background has colors.",
             )
         return data
 
     @model_serializer(mode="wrap")
     def _dump(self, handler: Any) -> dict[str, Any]:
         document = handler(self)
-        if self.type == TRANSPARENT:
+        if self.type != SOLID:
             document.pop("color", None)
+        if self.type != GRADIENT:
+            document.pop("colors", None)
         return document
 
 

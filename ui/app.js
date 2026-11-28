@@ -46,6 +46,10 @@ const HD_QUALITY = "hd";
 const TRANSPARENT_BACKGROUND = "transparent";
 const TRANSPARENT_VIDEO_SUFFIX = ".webm";
 
+/** The two-color background composited with FFmpeg into a plain MP4 (ROADMAP 4.2). The
+ *  pane paints the picked ramp behind the preview slate while this type is chosen. */
+const GRADIENT_BACKGROUND = "gradient";
+
 /** The query SPEC.md section 6 defines for a video served as an attachment. */
 const DOWNLOAD_QUERY = "?download=1";
 
@@ -125,6 +129,7 @@ const CONTROLS = {
   },
   background_type: { kind: "select", hint: null },
   background_color: { kind: "color", hint: null },
+  background_color2: { kind: "color", hint: null },
   quality: { kind: "select", hint: null },
 };
 
@@ -140,7 +145,7 @@ const ROWS = [
     hint: "hint.total",
   },
   { fields: ["text_color", "outline_color", "outline_width"] },
-  { fields: ["background_type", "background_color"] },
+  { fields: ["background_type", "background_color", "background_color2"] },
   { fields: ["quality"] },
 ];
 
@@ -228,6 +233,11 @@ async function requestJson(url, init) {
   return body;
 }
 
+/** The `/api/options` entry for one background type, or `undefined`. */
+function backgroundEntry(kind) {
+  return options.background_types.find((entry) => entry.id === kind);
+}
+
 /** The value `/api/options` proposes for one field. */
 function valueFor(name) {
   if (name === "background_type") {
@@ -235,6 +245,13 @@ function valueFor(name) {
   }
   if (name === "background_color") {
     return options.defaults.background.color;
+  }
+  if (name === "background_color2") {
+    // The gradient's lower color, from the same options entry that declares the
+    // type needs two colors at all (ROADMAP 4.2).
+    return (
+      backgroundEntry(GRADIENT_BACKGROUND)?.default_colors?.[1] ?? "#FFFFFF"
+    );
   }
   return options.defaults[name];
 }
@@ -458,6 +475,7 @@ function buildForm() {
     "text_color",
     "outline_color",
     "background_color",
+    "background_color2",
   ]) {
     document
       .getElementById(fieldId(name))
@@ -493,13 +511,15 @@ function buildLanguage() {
 }
 
 /** The values every control holds right now, in the shape :func:`applyFormValues` writes back.
- *  The background object is split into its two controls, so a language switch keeps the choice
- *  of transparent (ROADMAP 4.1) and the color the user had parked beside it. */
+ *  The background object is split into its controls, so a language switch keeps the choice
+ *  of transparent (ROADMAP 4.1), the gradient pair (ROADMAP 4.2), and the colors the user
+ *  had parked beside them. */
 function currentFormValues() {
   const values = currentParams();
   delete values.background;
   values.background_type = valueOf("background_type");
   values.background_color = valueOf("background_color");
+  values.background_color2 = valueOf("background_color2");
   return values;
 }
 
@@ -582,7 +602,8 @@ async function tryLocale(id) {
  * and the line of text as it was typed. This is the same three values the render receives, so
  * the slate is the real output at the real shape rather than a picture of an idea of it. A
  * transparent background turns the frame into the checkerboard (SPEC.md section 8, ROADMAP 4.1)
- * and parks the color picker, which has nothing to set there. The
+ * and parks the color picker, which has nothing to set there. A gradient background (ROADMAP
+ * 4.2) paints the picked ramp on the frame and shows the second color picker. The
  * font is not mirrored, because the interface cannot show the fonts the renderer registers,
  * and the size here follows the frame, not the `font_size` field, which counts in the video's
  * own units. A custom property is the only thing this file writes to a style: the rules stay
@@ -597,9 +618,17 @@ function paintPreview() {
     // keeps its value so switching back restores what the user had.
     colorControl.disabled = kind === TRANSPARENT_BACKGROUND;
   }
+  const secondControl = document.getElementById(fieldId("background_color2"));
+  if (secondControl) {
+    // Only a gradient has a second color to name; the entry is hidden, not disabled,
+    // so a keyboard user never lands on a picker with nothing to set.
+    secondControl.closest(".field").hidden = kind !== GRADIENT_BACKGROUND;
+  }
   view.output.style.setProperty(
     "--preview-background",
-    valueOf("background_color"),
+    kind === GRADIENT_BACKGROUND
+      ? `linear-gradient(to bottom, ${valueOf("background_color")}, ${valueOf("background_color2")})`
+      : valueOf("background_color"),
   );
   view.output.style.setProperty("--preview-color", valueOf("text_color"));
   view.frameText.textContent = valueOf("text");
@@ -631,14 +660,20 @@ function sizePlayer() {
 function currentParams() {
   const params = {};
   for (const name of Object.keys(CONTROLS)) {
-    if (name === "background_type" || name === "background_color") {
+    if (name.startsWith("background_")) {
       continue;
     }
     const node = document.getElementById(fieldId(name));
     params[name] = node.type === "number" ? Number(node.value) : node.value;
   }
-  if (valueOf("background_type") === TRANSPARENT_BACKGROUND) {
+  const kind = valueOf("background_type");
+  if (kind === TRANSPARENT_BACKGROUND) {
     params.background = { type: TRANSPARENT_BACKGROUND };
+  } else if (kind === GRADIENT_BACKGROUND) {
+    params.background = {
+      type: GRADIENT_BACKGROUND,
+      colors: [valueOf("background_color"), valueOf("background_color2")],
+    };
   } else {
     params.background = {
       type: "solid",
@@ -752,13 +787,21 @@ function restoreSettings() {
   if (stored === null) {
     return;
   }
+  const background = stored.background ?? {};
+  const backgroundIsGradient = background.type === GRADIENT_BACKGROUND;
   for (const name of Object.keys(CONTROLS)) {
     const value =
       name === "background_type"
-        ? stored.background?.type
+        ? background.type
         : name === "background_color"
-          ? stored.background?.color
-          : stored[name];
+          ? backgroundIsGradient
+            ? background.colors?.[0]
+            : background.color
+          : name === "background_color2"
+            ? backgroundIsGradient
+              ? background.colors?.[1]
+              : null
+            : stored[name];
     const usable = allowedValue(name, value);
     if (usable !== null) {
       document.getElementById(fieldId(name)).value = usable;

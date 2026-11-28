@@ -63,7 +63,7 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
 
 - [x] **5.1 CI workflow** `.github/workflows/ci.yml`: ruff, pytest (including one real short render), on Linux and Windows. *(Owner review required.)*
   Acceptance: green run link in the PR.
-- [ ] **5.2 Require the CI check on `main`** using the real job name (AGENTS.md section 3.1). *(Owner review required.)*
+- [x] **5.2 Require the CI check on `main`** using the real job name (AGENTS.md section 3.1). *(Owner review required.)*
   Acceptance: a PR with failing CI cannot be merged (show it).
 
 ## Phase 6: Desktop app, Windows first

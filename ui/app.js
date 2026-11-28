@@ -1,6 +1,7 @@
 /**
- * The interface: options in, controls built, render requested, video played or saved, and the
- * language chosen and switched (ROADMAP tasks 3.1 to 3.5, SPEC.md section 8).
+ * The interface: options in, controls built, presets applied, render requested, video played or
+ * saved, and the language chosen and switched (ROADMAP tasks 3.1 to 3.5 and 4.3, SPEC.md
+ * section 8).
  *
  * Four rules shape this file:
  *
@@ -52,6 +53,10 @@ const GRADIENT_BACKGROUND = "gradient";
 
 /** The query SPEC.md section 6 defines for a video served as an attachment. */
 const DOWNLOAD_QUERY = "?download=1";
+
+/** The ready-made style documents the picker offers (ROADMAP 4.3). A static file, like the
+ *  locale files, because a preset is copy-adjacent data the UI reads and never the backend. */
+const PRESETS_ENDPOINT = "/presets.json";
 
 /** Where the last settings are remembered, under the slug the options endpoint reports so the
  *  name still lives in one place (SPEC.md section 3). Bump the suffix when a stored document
@@ -135,6 +140,7 @@ const CONTROLS = {
 
 /** Field order and grouping on screen; a row with a `legend` becomes a `<fieldset>`. */
 const ROWS = [
+  { fields: ["preset"], build: buildPresetField },
   { fields: ["text"] },
   { fields: ["animation"] },
   { fields: ["font"] },
@@ -171,6 +177,15 @@ const ELEMENT_IDS = {
 };
 
 let options = null;
+
+/** The style documents loaded from `PRESETS_ENDPOINT` (ROADMAP 4.3); empty when the file
+ *  cannot be read, which leaves the form exactly as it was before presets existed. */
+let presets = [];
+
+/** The preset the form currently matches, or `""`. A manual edit that carries the fields away
+ *  from it returns the picker to "Custom". */
+let selectedPreset = "";
+
 const view = {};
 
 /** Raised by every new request and by Cancel. A wait whose token is no longer the current one
@@ -440,6 +455,9 @@ function buildField(name, groupHintId) {
 }
 
 function buildRow(row) {
+  if (row.build) {
+    return row.build();
+  }
   if (!row.legend) {
     const fields = row.fields.map((name) => buildField(name));
     if (fields.length === 1) {
@@ -487,6 +505,10 @@ function buildForm() {
   document
     .getElementById(fieldId("quality"))
     .addEventListener("change", sizePlayer);
+  // A manual edit that carries the fields away from the chosen preset returns the picker to
+  // "Custom"; `refreshPresetSelection` ignores the event once nothing matches anyway.
+  view.fields.addEventListener("input", refreshPresetSelection);
+  view.fields.addEventListener("change", refreshPresetSelection);
 }
 
 /**
@@ -510,10 +532,137 @@ function buildLanguage() {
   select.addEventListener("change", () => switchLocale(select.value));
 }
 
+/**
+ * The style presets (ROADMAP 4.3).
+ *
+ * A preset is a full SPEC.md section 5 document sitting in `ui/presets.json`, and this function
+ * is the only place its fields are read. It copies through `allowedValue`, so a value the
+ * backend no longer accepts is left at the form's default rather than typed into a control,
+ * and a preset that renames a field simply never reaches it. The values land exactly where a
+ * typed edit would, so Generate, Download HD and the remembered settings all work off the same
+ * form with no preset-specific path.
+ */
+function applyPresetParams(params) {
+  for (const [name, value] of presetFormValues(params)) {
+    const usable = allowedValue(name, value);
+    if (usable !== null) {
+      document.getElementById(fieldId(name)).value = usable;
+    }
+  }
+}
+
+/**
+ * The (control, value) pairs a preset document stands for. The one `background` object arrives
+ * split into the controls that edit it, and an absent `colors` entry is held back rather than
+ * cleared, so a preset never parks a broken value in the gradient pickers.
+ */
+function presetFormValues(params) {
+  const entries = [];
+  for (const [name, value] of Object.entries(params)) {
+    if (name !== "background") {
+      entries.push([name, value]);
+    }
+  }
+  const background = params.background ?? {};
+  const gradient = background.type === GRADIENT_BACKGROUND;
+  entries.push(["background_type", background.type]);
+  entries.push([
+    "background_color",
+    gradient ? background.colors?.[0] : background.color,
+  ]);
+  if (gradient && background.colors?.[1] !== undefined) {
+    entries.push(["background_color2", background.colors[1]]);
+  }
+  return entries;
+}
+
+/** Whether the form right now holds one preset's values, field by field. */
+function matchesPreset(preset) {
+  return presetFormValues(preset.params).every(([name, value]) => {
+    const allowed = allowedValue(name, value);
+    return allowed === null || valueOf(name) === allowed;
+  });
+}
+
+/** Return the picker to "Custom" unless the form still holds the selected preset's values. */
+function refreshPresetSelection() {
+  const select = document.getElementById(fieldId("preset"));
+  if (!select) {
+    return;
+  }
+  const preset = presets.find((entry) => entry.id === selectedPreset);
+  if (selectedPreset !== "" && !(preset && matchesPreset(preset))) {
+    selectedPreset = "";
+  }
+  select.value = selectedPreset;
+}
+
+/**
+ * The picker itself: a label and a select, built the way `buildField` builds a parameter row,
+ * but named `preset` because it is not one of the SPEC.md section 5 fields. Its first option,
+ * "Custom", is the empty value the form rests on whenever the fields say something the chosen
+ * preset no longer says.
+ */
+function buildPresetField() {
+  const wrap = document.createElement("div");
+  wrap.className = "field field--preset";
+  wrap.hidden = presets.length === 0;
+
+  const label = document.createElement("label");
+  label.id = labelId("preset");
+  label.htmlFor = fieldId("preset");
+  label.textContent = t("field.preset.label");
+
+  const select = document.createElement("select");
+  select.id = fieldId("preset");
+  select.setAttribute("aria-labelledby", label.id);
+  const custom = document.createElement("option");
+  custom.value = "";
+  custom.textContent = t("option.preset.none");
+  select.append(custom);
+  for (const preset of presets) {
+    const entry = document.createElement("option");
+    entry.value = preset.id;
+    entry.textContent = t(`option.preset.${preset.id}`);
+    select.append(entry);
+  }
+  select.value = selectedPreset;
+
+  select.addEventListener("change", () => {
+    const preset = presets.find((entry) => entry.id === select.value);
+    if (!preset) {
+      selectedPreset = "";
+      return;
+    }
+    selectedPreset = preset.id;
+    applyPresetParams(preset.params);
+    syncSliders();
+    paintPreview();
+    sizePlayer();
+  });
+
+  wrap.append(label, select);
+  return wrap;
+}
+
+/**
+ * The preset documents (ROADMAP 4.3). A missing or malformed file costs the picker and nothing
+ * else: the row stays hidden and every control works as it did before presets existed, so this
+ * convenience can never be the reason the page fails to open.
+ */
+async function loadPresets() {
+  try {
+    const payload = await requestJson(PRESETS_ENDPOINT);
+    return Array.isArray(payload?.presets) ? payload.presets : [];
+  } catch {
+    return [];
+  }
+}
+
 /** The values every control holds right now, in the shape :func:`applyFormValues` writes back.
  *  The background object is split into its controls, so a language switch keeps the choice
- *  of transparent (ROADMAP 4.1), the gradient pair (ROADMAP 4.2), and the colors the user
- *  had parked beside them. */
+ *  of transparent (ROADMAP 4.1), the gradient pair (ROADMAP 4.2), the values a preset put
+ *  there (ROADMAP 4.3), and the colors the user had parked beside them. */
 function currentFormValues() {
   const values = currentParams();
   delete values.background;
@@ -807,6 +956,7 @@ function restoreSettings() {
       document.getElementById(fieldId(name)).value = usable;
     }
   }
+  refreshPresetSelection();
 }
 
 /** Show one status sentence by its locale key, and remember the key: the line is translated
@@ -1043,6 +1193,9 @@ async function boot() {
 
   await tryLocale(openingLocale());
   applyText(document);
+  // The preset documents arrive beside the options request rather than in front of the first
+  // paint: the picker is the only thing that waits for them.
+  presets = await loadPresets();
   buildLanguage();
   view.appName.textContent = options.app.name;
   applyDocumentTitle(options.app.name);

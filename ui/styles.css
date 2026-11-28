@@ -199,6 +199,12 @@ form {
   gap: 0.5rem;
 }
 
+/* The preset picker (ROADMAP 4.3) lists style names, not values from the options endpoint, and
+   it sits above the fields it fills. */
+.field--preset select {
+  min-block-size: 2.75rem;
+}
+
 .field label {
   font-size: 0.875rem;
   font-weight: 500;

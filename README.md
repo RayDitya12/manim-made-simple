@@ -45,6 +45,19 @@ The same server also serves the interface: open `http://127.0.0.1:8000/` in a br
 fill in the form, and press **Generate preview**. The form is built from `/api/options`, so
 its choices and limits are exactly the ones this backend enforces.
 
+Run the same thing inside the Electron desktop shell (development stage of Phase 6):
+
+```bash
+cd desktop
+npm install
+npm start
+```
+
+The shell picks a random free loopback port, starts the repository's own Python
+environment as the backend on it, waits for `/api/health`, and opens the window.
+Closing the window also ends the backend process; nothing needs a second terminal.
+`MTS_PYTHON` overrides which interpreter is used.
+
 Render a video and poll the job:
 
 ```bash

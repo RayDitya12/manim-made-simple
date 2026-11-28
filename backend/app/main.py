@@ -43,8 +43,9 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import sys
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -335,17 +336,43 @@ def create_app(job_queue: jobs.JobQueue | None = None) -> FastAPI:
 app = create_app()
 
 
+#: Port the terminal workflow uses when nothing names another one.
+DEFAULT_PORT = 8000
+
+#: Environment variable Electron sets to the random free port it picked (ROADMAP 6.1).
+PORT_ENV_VAR = "MTS_PORT"
+
+
+def entry_port(environ: Mapping[str, str] | None = None) -> int:
+    """The port this entry point should bind.
+
+    ``MTS_PORT`` lets the Electron shell send this process to the free port it chose
+    (ROADMAP 6.1) without the shell rewriting command lines. A value that is not a
+    TCP port number falls back to :data:`DEFAULT_PORT` rather than failing: the
+    terminal workflow never sets the variable, and a typo there should not stop the
+    backend from starting.
+    """
+    env: Mapping[str, str] = os.environ if environ is None else environ
+    raw = str(env.get(PORT_ENV_VAR, "")).strip()
+    try:
+        port = int(raw)
+    except ValueError:
+        return DEFAULT_PORT
+    return port if 1 <= port <= 65535 else DEFAULT_PORT
+
+
 def main() -> int:
     """Run the backend for development: ``python -m backend.app.main``.
 
-    Bound to ``127.0.0.1`` only (SPEC.md section 10). Electron starts its own
-    backend on a random free port (ROADMAP 6.1), so this entry point is the terminal
-    workflow from SPEC.md section 4, stage 1.
+    Bound to ``127.0.0.1`` only (SPEC.md section 10); the port comes from
+    :func:`entry_port`, so Electron can raise this same module on its own free
+    port (ROADMAP 6.1) while an unset ``MTS_PORT`` keeps the fixed 8000 of the
+    terminal workflow from SPEC.md section 4, stage 1.
     """
     import uvicorn
 
     host = security.LOOPBACK_HOST
-    port = 8000
+    port = entry_port()
     cache_dir = data_dir.describe()
     print(f"{app_meta.app_name()} backend on http://{host}:{port} (Ctrl+C to stop)")
     print(f"interface: http://{host}:{port}/")
@@ -360,8 +387,11 @@ if __name__ == "__main__":
 
 __all__ = [
     "BACKGROUND_TYPES",
+    "DEFAULT_PORT",
+    "PORT_ENV_VAR",
     "app",
     "create_app",
+    "entry_port",
     "error_object",
     "ffmpeg_info",
     "health_payload",

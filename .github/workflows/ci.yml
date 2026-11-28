@@ -63,8 +63,9 @@ jobs:
       # Prettier is not a dependency of the app (there is no build step), so it is pulled
       # on demand and pinned in the command. --end-of-line lf keeps the check about the
       # code: a local checkout with core.autocrlf on would otherwise report every file.
-      - name: prettier --check ui
-        run: npx --yes prettier@3.10.1 --end-of-line lf --check ui
+      # desktop/ joined the list with the Electron shell (ROADMAP 6.1).
+      - name: prettier --check ui desktop
+        run: npx --yes prettier@3.10.1 --end-of-line lf --check ui desktop
 
   test:
     name: pytest (${{ matrix.os }})

@@ -1,0 +1,130 @@
+# Continuous integration (ROADMAP task 5.1).
+#
+# Two jobs, run on every pull request and on every push to main:
+#
+#   lint   -> ruff check, ruff format --check, prettier --check on ui/ (AGENTS.md section 7)
+#   pytest -> the whole backend suite on Linux and on Windows, with one step that renders
+#             a real one-second clip on its own so the render path is visible in the log.
+#
+# macOS is not in the matrix: SPEC.md section 2 lists it as experimental and ROADMAP.md
+# puts the packaging work in Phase 6, so there is nothing here that a Phase 5 runner can
+# prove about a Mac.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# The workflow only reads the repository. Nothing here needs to write to it.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      # SPEC.md section 4 fixes the interpreter at Python 3.11 and scripts/check_env.py
+      # refuses anything older, so CI uses 3.11 rather than whatever the image carries.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install ruff and pytest
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: ruff check
+        run: python -m ruff check .
+
+      - name: ruff format --check
+        run: python -m ruff format --check .
+
+      # Prettier is not a dependency of the app (there is no build step), so it is pulled
+      # on demand and pinned in the command. --end-of-line lf keeps the check about the
+      # code: a local checkout with core.autocrlf on would otherwise report every file.
+      - name: prettier --check ui
+        run: npx --yes prettier@3.10.1 --end-of-line lf --check ui
+
+  test:
+    name: pytest (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+
+      # Manim needs three system libraries here. pycairo and manimpango publish no
+      # manylinux wheels (checked on PyPI), so pip compiles them from source and needs the
+      # Cairo and Pango development headers. FFmpeg is separate: the GitHub runner images
+      # do not ship it, and Phase 4 (the transparent and gradient backgrounds) needs the
+      # command line binary, which backend/app/render.py looks up on PATH.
+      - name: Install Cairo, Pango and FFmpeg (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libcairo2-dev libpango1.0-dev ffmpeg
+          ffmpeg -version | head -n 1
+
+      # Same reason on Windows, without a package manager: the GitHub Windows image has no
+      # FFmpeg either, so the build is fetched from the FFmpeg project's own download page
+      # (the release-essentials link redirects to the current build) and its bin folder is
+      # added to PATH for the steps that follow.
+      - name: Install FFmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
+            Write-Output "ffmpeg is already on PATH"
+          } else {
+            $zip = Join-Path $env:RUNNER_TEMP "ffmpeg.zip"
+            Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $zip
+            Expand-Archive -Path $zip -DestinationPath (Join-Path $env:RUNNER_TEMP "ffmpeg")
+            $bin = (Get-ChildItem -Path (Join-Path $env:RUNNER_TEMP "ffmpeg") -Recurse -Filter ffmpeg.exe |
+              Select-Object -First 1).DirectoryName
+            Add-Content -Path $env:GITHUB_PATH -Value $bin
+          }
+          ffmpeg -version | Select-Object -First 1
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install the backend stack
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-dev.txt
+
+      - name: Environment self-check
+        run: python scripts/check_env.py
+
+      # The acceptance for ROADMAP 5.1 asks for one real short render. It runs as its own
+      # step so a green log shows a real MP4 on both platforms, not only mocked renders.
+      - name: One real short render
+        run: python -m pytest backend/tests/test_render.py -q -k "one_second_real_preview_clip"
+
+      - name: Test suite
+        run: python -m pytest -q --tb=short

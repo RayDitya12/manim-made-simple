@@ -8,7 +8,7 @@ mistake reads a file the app never rendered. The defense is that the name is nev
 as a path:
 
 1. :func:`split_name` matches the whole name against :data:`backend.app.cache.VIDEO_NAME_PATTERN`,
-   i.e. 64 lowercase hex characters, a known quality id, and the one output extension. A
+   i.e. 64 lowercase hex characters, a known quality id, and one of the output extensions. A
    dot, a slash, a backslash, an encoded slash, a second extension, or a stray character
    cannot survive that match.
 2. The two pieces are handed back to :func:`backend.app.cache.video_path`, which rebuilds
@@ -30,10 +30,17 @@ from fastapi.responses import FileResponse
 
 from backend.app import cache
 
-#: The media type of a rendered video. ``mp4`` is what
-#: :data:`backend.app.render.OUTPUT_EXTENSION` names the file with, and a test asserts the
-#: two still agree, so this cannot quietly drift away from what the renderer writes.
-VIDEO_MEDIA_TYPE = "video/mp4"
+#: The media type per cache file extension. The extensions come from
+#: :data:`backend.app.render.OUTPUT_EXTENSIONS` (MP4 for a solid background, WebM for the
+#: transparent render of ROADMAP 4.1), and a test asserts this table still covers exactly
+#: those, so it cannot quietly drift away from what the renderer writes.
+VIDEO_MEDIA_TYPES = {"mp4": "video/mp4", "webm": "video/webm"}
+
+
+def media_type_for(extension: str) -> str:
+    """The ``Content-Type`` one cache extension carries."""
+    return VIDEO_MEDIA_TYPES[extension]
+
 
 #: The one query value SPEC.md section 6 defines for a downloadable response.
 DOWNLOAD_QUERY_VALUE = "1"
@@ -60,16 +67,16 @@ ERROR_STATUS: dict[str, int] = {
 }
 
 
-def split_name(name: str) -> tuple[str, str]:
-    """Return ``(cache_key, quality)`` for a name this app could have rendered.
+def split_name(name: str) -> tuple[str, str, str]:
+    """Return ``(cache_key, quality, extension)`` for a name this app could have rendered.
 
     Raises :class:`VideoError` (``video_name_invalid``) otherwise. The input is matched in
-    full and discarded afterwards: only the two reconstructed pieces leave this function.
+    full and discarded afterwards: only the three reconstructed pieces leave this function.
     """
     parts = cache.VIDEO_NAME_PATTERN.fullmatch(name)
     if parts is None:
         raise VideoError("video_name_invalid", NAME_INVALID_MESSAGE)
-    return parts.group(1), parts.group(2)
+    return parts.group(1), parts.group(2), parts.group(3)
 
 
 def resolve(output_dir: Path, name: str) -> Path:
@@ -79,16 +86,18 @@ def resolve(output_dir: Path, name: str) -> Path:
     a cache file name is refused there too, and the returned path is checked to stay inside
     the output directory before the caller may stat it.
     """
-    key, quality = split_name(name)
-    return cache.video_path(Path(output_dir), key, quality)
+    key, quality, extension = split_name(name)
+    return cache.video_path(Path(output_dir), key, quality, extension)
 
 
 def serve(output_dir: Path, name: str, *, download: bool = False) -> FileResponse:
     """Build the response for one video name, or raise :class:`VideoError`.
 
     ``download`` selects ``Content-Disposition: attachment``; the inline form is what the
-    player uses. Starlette's ``FileResponse`` streams in chunks, answers ``HEAD`` without a
-    body, and serves ``Range`` requests, which is what lets the UI seek (SPEC.md section 8).
+    player uses. The media type follows the name's extension, so a WebM alpha clip is
+    announced as ``video/webm``. Starlette's ``FileResponse`` streams in chunks, answers
+    ``HEAD`` without a body, and serves ``Range`` requests, which is what lets the UI seek
+    (SPEC.md section 8).
     """
     path = resolve(output_dir, name)
     if not cache.is_cached(path):
@@ -96,7 +105,7 @@ def serve(output_dir: Path, name: str, *, download: bool = False) -> FileRespons
     disposition = "attachment" if download else "inline"
     return FileResponse(
         path,
-        media_type=VIDEO_MEDIA_TYPE,
+        media_type=media_type_for(path.suffix.removeprefix(".")),
         filename=path.name,
         content_disposition_type=disposition,
     )
@@ -106,8 +115,9 @@ __all__ = [
     "DOWNLOAD_QUERY_VALUE",
     "ERROR_STATUS",
     "NAME_INVALID_MESSAGE",
-    "VIDEO_MEDIA_TYPE",
+    "VIDEO_MEDIA_TYPES",
     "VideoError",
+    "media_type_for",
     "resolve",
     "serve",
     "split_name",

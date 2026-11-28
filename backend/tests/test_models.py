@@ -63,6 +63,19 @@ def test_no_input_gives_the_spec_defaults(models: Any) -> None:
     assert params.quality == "preview"
 
 
+def test_transparent_background_is_accepted_and_dumps_without_color(models: Any) -> None:
+    """ROADMAP 4.1: the spec's transparent object is exactly ``{"type": "transparent"}``."""
+    params = models.parse_params({"text": "Hi", "background": {"type": "transparent"}})
+    assert params.background.type == "transparent"
+    assert params.model_dump()["background"] == {"type": "transparent"}
+
+
+def test_solid_and_transparent_are_different_renders(models: Any) -> None:
+    solid = models.parse_params({"text": "Hi", "background": {"type": "solid", "color": "#000000"}})
+    transparent = models.parse_params({"text": "Hi", "background": {"type": "transparent"}})
+    assert solid.model_dump() != transparent.model_dump()
+
+
 def test_the_model_holds_exactly_the_spec_fields(models: Any) -> None:
     dumped = models.parse_params({}).model_dump()
     assert set(dumped) == {
@@ -225,16 +238,17 @@ def test_total_duration_cap_is_enforced(models: Any, monkeypatch: pytest.MonkeyP
         ({"outline_color": "transparent"}, "outline_color_invalid"),
         # background
         ({"background": "transparent"}, "background_invalid"),
-        ({"background": {"type": "transparent"}}, "background_type_unsupported"),
+        ({"background": {"type": "transparent", "color": "#FFFFFF"}}, "background_invalid"),
         (
             {"background": {"type": "gradient", "colors": ["#000000", "#FFFFFF"]}},
-            "background_invalid",
+            "background_type_invalid",
         ),
-        ({"background": {"type": 5}}, "background_invalid"),
-        ({"background": {"type": None}}, "background_invalid"),
+        ({"background": {"type": 5}}, "background_type_invalid"),
+        ({"background": {"type": None}}, "background_type_invalid"),
         ({"background": {"type": "solid", "color": "#12"}}, "background_color_invalid"),
         ({"background": {"type": "solid", "color": "black"}}, "background_color_invalid"),
         ({"background": {"type": "solid", "extra": 1}}, "params_field_unknown"),
+        ({"background": {"type": "transparent", "extra": 1}}, "params_field_unknown"),
         ({"background": 12}, "background_invalid"),
         # structure
         ({"typo_field": 1}, "params_field_unknown"),

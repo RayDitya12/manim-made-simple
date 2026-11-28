@@ -22,7 +22,7 @@ import pytest
 
 from backend.app import cache, jobs, videos
 from backend.app import main as api_main
-from backend.app.render import OUTPUT_EXTENSION, QUALITY_PRESETS
+from backend.app.render import OUTPUT_EXTENSION, OUTPUT_EXTENSIONS, QUALITY_PRESETS
 
 KEY = hashlib.sha256(b"video-endpoint").hexdigest()
 PINNED = {"app_version": "0.0.0", "manim_version": "0.22.1", "template_version": "1"}
@@ -135,7 +135,14 @@ def client(cache_dir: Path) -> Any:
 
 def test_a_valid_name_splits_into_the_key_and_the_quality() -> None:
     for quality in QUALITY_PRESETS:
-        assert videos.split_name(cache.video_file_name(KEY, quality)) == (KEY, quality)
+        assert videos.split_name(cache.video_file_name(KEY, quality)) == (KEY, quality, "mp4")
+
+
+def test_a_webm_name_splits_with_its_extension() -> None:
+    """ROADMAP 4.1: the endpoint must know the file is WebM to serve the right type."""
+    for quality in QUALITY_PRESETS:
+        name = cache.video_file_name(KEY, quality, "webm")
+        assert videos.split_name(name) == (KEY, quality, "webm")
 
 
 @pytest.mark.parametrize(
@@ -150,6 +157,8 @@ def test_a_valid_name_splits_into_the_key_and_the_quality() -> None:
         f"{KEY}-preview.{OUTPUT_EXTENSION}.txt",
         f"{KEY}-preview.{OUTPUT_EXTENSION}\n",
         f"{KEY}-preview.exe",
+        f"{KEY}-preview.mkv",
+        f"{KEY}-hd.mov",
         f"{KEY}-preview.{OUTPUT_EXTENSION}\x00",
         f"{KEY.upper()}-preview.{OUTPUT_EXTENSION}",
         f"{KEY[:-1]}-preview.{OUTPUT_EXTENSION}",
@@ -192,8 +201,9 @@ def test_resolve_only_points_inside_the_cache(tmp_path: Path) -> None:
 
 
 def test_the_media_type_matches_what_the_renderer_writes() -> None:
-    from_extension = f"video/{OUTPUT_EXTENSION}"
-    assert from_extension == videos.VIDEO_MEDIA_TYPE
+    assert videos.media_type_for(OUTPUT_EXTENSION) == f"video/{OUTPUT_EXTENSION}"
+    assert videos.media_type_for("webm") == "video/webm"
+    assert set(videos.VIDEO_MEDIA_TYPES) == set(OUTPUT_EXTENSIONS)
 
 
 # ------------------------------------------------------------------------ streaming
@@ -203,11 +213,24 @@ def test_a_cached_video_streams_with_player_headers(client: Any, video_name: str
     status, headers, body = asgi_request(client, f"/api/videos/{video_name}")
     assert status == 200
     assert body == VIDEO_BYTES
-    assert headers["content-type"] == videos.VIDEO_MEDIA_TYPE
+    assert headers["content-type"] == videos.media_type_for(OUTPUT_EXTENSION)
     assert headers["content-length"] == str(len(VIDEO_BYTES))
     assert headers["accept-ranges"] == "bytes"
     assert headers["content-disposition"] == f'inline; filename="{video_name}"'
     assert headers.get("etag") and headers.get("last-modified")
+
+
+def test_a_transparent_webm_streams_as_webm(tmp_path: Path) -> None:
+    """ROADMAP 4.1: the <video> tag only accepts the file when the type says webm."""
+    directory = tmp_path / "videos"
+    directory.mkdir()
+    name = cache.video_file_name(KEY, "preview", "webm")
+    (directory / name).write_bytes(VIDEO_BYTES)
+    app = api_main.create_app(jobs.JobQueue(directory, key_versions=PINNED))
+    status, headers, body = asgi_request(app, f"/api/videos/{name}")
+    assert status == 200
+    assert headers["content-type"] == "video/webm"
+    assert body == VIDEO_BYTES
 
 
 def test_download_asks_for_an_attachment(client: Any, video_name: str) -> None:
@@ -349,7 +372,7 @@ def test_the_url_a_finished_job_advertises_serves_those_bytes(tmp_path: Path) ->
 
     get_status, headers, body = asgi_request(app, payload["video_url"])
     assert get_status == 200
-    assert headers["content-type"] == videos.VIDEO_MEDIA_TYPE
+    assert headers["content-type"] == videos.media_type_for(OUTPUT_EXTENSION)
     assert body == VIDEO_BYTES
 
 

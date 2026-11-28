@@ -1,4 +1,5 @@
-"""Render function: parameters in, MP4 out (ROADMAP task 1.4, SPEC.md section 7).
+"""Render function: parameters in, MP4 (or WebM, for a transparent background) out
+(ROADMAP task 1.4, SPEC.md section 7).
 
 The pipeline is fixed by the spec and has exactly three steps:
 
@@ -35,7 +36,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from backend.app.models import RenderParamsError, parse_params
+from backend.app.models import TRANSPARENT, RenderParamsError, parse_params
 
 logger = logging.getLogger("mms.render")
 
@@ -43,6 +44,28 @@ PARAMS_ENV_VAR = "MTS_PARAMS"
 SCENE_PATH = Path(__file__).resolve().parents[1] / "scenes" / "text_scene.py"
 SCENE_CLASS = "MmsTextScene"
 OUTPUT_EXTENSION = "mp4"
+#: H.264 has no alpha plane, so a transparent render leaves MP4 for WebM/VP9, the
+#: one container Manim CE encodes with a real alpha channel that browsers also play
+#: (SPEC.md section 7, ROADMAP 4.1). Verified on Manim 0.22.1: `-t --format webm`
+#: writes yuva420p VP9 whose alpha needs the libvpx-vp9 decoder to read back.
+TRANSPARENT_EXTENSION = "webm"
+OUTPUT_EXTENSIONS: tuple[str, ...] = (OUTPUT_EXTENSION, TRANSPARENT_EXTENSION)
+
+#: VP9 encodes far slower than x264 by default; these two options keep a transparent
+#: preview inside its timeout without a visible quality loss on flat text (verified
+#: by timing a real 480p and 1080p render in ROADMAP 4.1).
+TRANSPARENT_ENCODER_OPTIONS: tuple[str, ...] = (
+    "--encoder-option",
+    "cpu-used=4",
+    "--encoder-option",
+    "row-mt=1",
+)
+
+
+def extension_for_background(kind: str) -> str:
+    """The video extension one SPEC.md section 5 background type renders into."""
+    return TRANSPARENT_EXTENSION if kind == TRANSPARENT else OUTPUT_EXTENSION
+
 
 #: What the template produces, not what its source looks like. Bump this when a change
 #: to ``backend/scenes/text_scene.py`` would render a different video for identical
@@ -86,18 +109,21 @@ class RenderError(RuntimeError):
 
 
 def render_video(params: Mapping[str, Any], output_dir: Path, file_stem: str) -> Path:
-    """Validate ``params``, render them with Manim, and return the MP4 path.
+    """Validate ``params``, render them with Manim, and return the finished clip's path.
 
-    The finished clip is written to ``output_dir / f"{file_stem}.mp4"`` and returned.
+    The finished clip is written next to ``output_dir / file_stem`` under the extension
+    :func:`extension_for_background` picks for the background type, and returned.
     Raises :class:`RenderParamsError` for input outside SPEC.md section 5 and
     :class:`RenderError` when the render itself does not produce a file.
     """
     validated = parse_params(dict(params))
     preset = QUALITY_PRESETS[validated.quality]
+    transparent = validated.background.type == TRANSPARENT
     stem = _validated_stem(file_stem)
+    file_name = f"{stem}.{extension_for_background(validated.background.type)}"
     destination_dir = Path(output_dir)
     destination_dir.mkdir(parents=True, exist_ok=True)
-    destination = destination_dir / f"{stem}.{OUTPUT_EXTENSION}"
+    destination = destination_dir / file_name
 
     work_dir = Path(tempfile.mkdtemp(prefix="mms-render-"))
     try:
@@ -107,7 +133,7 @@ def render_video(params: Mapping[str, Any], output_dir: Path, file_stem: str) ->
             encoding="utf-8",
         )
         media_dir = work_dir / "media"
-        command = build_manim_command(preset, media_dir, f"{stem}.{OUTPUT_EXTENSION}")
+        command = build_manim_command(preset, media_dir, file_name, transparent=transparent)
         outcome = _run_manim(command, params_path, work_dir, preset.timeout_seconds)
         if outcome.timed_out:
             raise _failure(
@@ -126,7 +152,7 @@ def render_video(params: Mapping[str, Any], output_dir: Path, file_stem: str) ->
                 "render_failed",
                 "the video could not be rendered.",
             )
-        produced = _find_output(media_dir, f"{stem}.{OUTPUT_EXTENSION}")
+        produced = _find_output(media_dir, file_name)
         if produced is None:
             raise _failure(
                 destination_dir,
@@ -161,8 +187,18 @@ def build_manim_command(
     media_dir: Path,
     file_name: str,
     scene_path: Path = SCENE_PATH,
+    *,
+    transparent: bool = False,
 ) -> list[str]:
-    """Return the Manim argument list. Never a shell string (AGENTS.md section 5)."""
+    """Return the Manim argument list. Never a shell string (AGENTS.md section 5).
+
+    ``transparent`` adds ``-t`` and the WebM speed options; the output format follows
+    the file name's extension, so the caller picks it through
+    :func:`extension_for_background` instead of a second flag.
+    """
+    format_flags: list[str] = []
+    if transparent:
+        format_flags = ["-t", *TRANSPARENT_ENCODER_OPTIONS]
     return [
         *MANIM_COMMAND,
         "render",
@@ -172,7 +208,8 @@ def build_manim_command(
         "--media_dir",
         str(media_dir),
         "--format",
-        OUTPUT_EXTENSION,
+        Path(file_name).suffix.lstrip("."),
+        *format_flags,
         "-r",
         f"{preset.width},{preset.height}",
         "--fps",
@@ -285,7 +322,11 @@ def _write_failure_log(output_dir: Path, stem: str, output: str) -> Path | None:
 
 __all__ = [
     "MANIM_COMMAND",
+    "OUTPUT_EXTENSION",
+    "OUTPUT_EXTENSIONS",
     "QUALITY_PRESETS",
+    "TRANSPARENT_ENCODER_OPTIONS",
+    "TRANSPARENT_EXTENSION",
     "RenderError",
     "RenderParamsError",
     "SCENE_CLASS",
@@ -293,5 +334,6 @@ __all__ = [
     "TEMPLATE_VERSION",
     "QualityPreset",
     "build_manim_command",
+    "extension_for_background",
     "render_video",
 ]

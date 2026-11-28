@@ -41,7 +41,7 @@ from typing import Any
 
 from backend.app import cache
 from backend.app.models import RenderParams, RenderParamsError
-from backend.app.render import OUTPUT_EXTENSION, RenderError, render_video
+from backend.app.render import RenderError, extension_for_background, render_video
 
 logger = logging.getLogger("mms.jobs")
 
@@ -87,8 +87,12 @@ class Job:
 
     @property
     def file_name(self) -> str:
-        """``<sha256>-<quality>.<ext>``, the name the video has on disk and in its URL."""
-        return f"{self.stem}.{OUTPUT_EXTENSION}"
+        """``<sha256>-<quality>.<ext>``, the name the video has on disk and in its URL.
+
+        The extension is the one the background type renders into: MP4 for solid,
+        WebM for the transparent clips of ROADMAP 4.1.
+        """
+        return f"{self.stem}.{extension_for_background(self.params.background.type)}"
 
     def payload(self) -> dict[str, Any]:
         """The body of ``GET /api/jobs/{id}`` (SPEC.md section 6)."""
@@ -203,7 +207,12 @@ class JobQueue:
             return None if job is None else job.payload()
 
     def _path(self, job: Job) -> Path:
-        return cache.video_path(self.output_dir, job.cache_key, job.params.quality)
+        return cache.video_path(
+            self.output_dir,
+            job.cache_key,
+            job.params.quality,
+            extension_for_background(job.params.background.type),
+        )
 
     # ----------------------------------------------------------------- the worker
 

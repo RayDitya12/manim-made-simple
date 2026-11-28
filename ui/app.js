@@ -41,6 +41,11 @@ const ENDPOINTS = {
 /** The quality `Download HD` asks for whatever the Quality dropdown shows (SPEC.md section 8). */
 const HD_QUALITY = "hd";
 
+/** The background type that renders a WebM alpha clip shown over a checkerboard (ROADMAP 4.1).
+ *  The id and extension arrive from `/api/options`; these are the values the pane reacts to. */
+const TRANSPARENT_BACKGROUND = "transparent";
+const TRANSPARENT_VIDEO_SUFFIX = ".webm";
+
 /** The query SPEC.md section 6 defines for a video served as an attachment. */
 const DOWNLOAD_QUERY = "?download=1";
 
@@ -459,6 +464,9 @@ function buildForm() {
       .addEventListener("input", paintPreview);
   }
   document
+    .getElementById(fieldId("background_type"))
+    .addEventListener("change", paintPreview);
+  document
     .getElementById(fieldId("quality"))
     .addEventListener("change", sizePlayer);
 }
@@ -484,10 +492,14 @@ function buildLanguage() {
   select.addEventListener("change", () => switchLocale(select.value));
 }
 
-/** The values every control holds right now, in the shape :func:`restoreSettings` reads. */
+/** The values every control holds right now, in the shape :func:`applyFormValues` writes back.
+ *  The background object is split into its two controls, so a language switch keeps the choice
+ *  of transparent (ROADMAP 4.1) and the color the user had parked beside it. */
 function currentFormValues() {
   const values = currentParams();
   delete values.background;
+  values.background_type = valueOf("background_type");
+  values.background_color = valueOf("background_color");
   return values;
 }
 
@@ -568,13 +580,23 @@ async function tryLocale(id) {
 /**
  * Paint the frame the video will be drawn on: the background and text color that were picked,
  * and the line of text as it was typed. This is the same three values the render receives, so
- * the slate is the real output at the real shape rather than a picture of an idea of it. The
+ * the slate is the real output at the real shape rather than a picture of an idea of it. A
+ * transparent background turns the frame into the checkerboard (SPEC.md section 8, ROADMAP 4.1)
+ * and parks the color picker, which has nothing to set there. The
  * font is not mirrored, because the interface cannot show the fonts the renderer registers,
  * and the size here follows the frame, not the `font_size` field, which counts in the video's
  * own units. A custom property is the only thing this file writes to a style: the rules stay
  * in `styles.css`.
  */
 function paintPreview() {
+  const kind = valueOf("background_type");
+  view.output.dataset.background = kind;
+  const colorControl = document.getElementById(fieldId("background_color"));
+  if (colorControl) {
+    // A transparent background has no color to pick (SPEC.md section 5), but the box
+    // keeps its value so switching back restores what the user had.
+    colorControl.disabled = kind === TRANSPARENT_BACKGROUND;
+  }
   view.output.style.setProperty(
     "--preview-background",
     valueOf("background_color"),
@@ -615,10 +637,14 @@ function currentParams() {
     const node = document.getElementById(fieldId(name));
     params[name] = node.type === "number" ? Number(node.value) : node.value;
   }
-  params.background = {
-    type: valueOf("background_type"),
-    color: valueOf("background_color"),
-  };
+  if (valueOf("background_type") === TRANSPARENT_BACKGROUND) {
+    params.background = { type: TRANSPARENT_BACKGROUND };
+  } else {
+    params.background = {
+      type: "solid",
+      color: valueOf("background_color"),
+    };
+  }
   return params;
 }
 
@@ -843,6 +869,11 @@ async function showVideo(url) {
   }
   view.frame.hidden = true;
   view.player.hidden = false;
+  // The file being played decides the slate: a WebM from a transparent render has no
+  // background of its own, so it goes on the checkerboard whatever the form says now.
+  view.output.dataset.background = source.endsWith(TRANSPARENT_VIDEO_SUFFIX)
+    ? TRANSPARENT_BACKGROUND
+    : "solid";
   view.player.src = source;
   setStatus("status.done");
   if (window.matchMedia(REDUCED_MOTION).matches) {

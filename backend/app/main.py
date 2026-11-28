@@ -66,16 +66,17 @@ from backend.app.models import (
     RenderParamsError,
     parse_params,
 )
-from backend.app.render import OUTPUT_EXTENSION, QUALITY_PRESETS
+from backend.app.render import OUTPUT_EXTENSION, QUALITY_PRESETS, TRANSPARENT_EXTENSION
 from scripts import check_env
 
 logger = logging.getLogger("mms.api")
 
-#: Background types the UI may offer. ``transparent`` is listed as unavailable until
-#: ROADMAP 4.1 renders it, so the option appears in the API without being selectable.
+#: Background types the UI may offer (SPEC.md section 5, ROADMAP 4.1). Each names the
+#: file extension its render arrives in, because a transparent clip leaves MP4 for
+#: WebM/VP9 to carry the alpha channel (SPEC.md section 7).
 BACKGROUND_TYPES: tuple[dict[str, Any], ...] = (
-    {"id": SOLID, "available": True},
-    {"id": TRANSPARENT, "available": False},
+    {"id": SOLID, "available": True, "extension": OUTPUT_EXTENSION},
+    {"id": TRANSPARENT, "available": True, "extension": TRANSPARENT_EXTENSION},
 )
 
 

@@ -21,6 +21,12 @@ so the clips cached under the old look stop being served (SPEC.md section 6).
 Run it by hand with a hand-written parameters file::
 
     MTS_PARAMS=params.json manim render -r 854,480 --fps 15 text_scene.py MmsTextScene
+
+A ``{"type": "transparent"}`` background needs the WebM alpha route (ROADMAP 4.1),
+which adds ``-t --format webm`` to that command::
+
+    MTS_PARAMS=params.json manim render -t --format webm -r 854,480 --fps 15 \
+        text_scene.py MmsTextScene
 """
 
 from __future__ import annotations
@@ -51,7 +57,8 @@ BUNDLED_FONTS: tuple[str, ...] = (
     "Fira Code",
 )
 SOLID = "solid"
-DEFERRED_BACKGROUNDS: tuple[str, ...] = ("transparent",)  # ROADMAP 4.1
+TRANSPARENT = "transparent"
+BACKGROUND_TYPES: tuple[str, ...] = (SOLID, TRANSPARENT)
 
 TEXT_MAX_CHARS = 100
 TEXT_MAX_LINES = 3
@@ -169,19 +176,25 @@ def _validated_background(value: Any) -> dict[str, str]:
     if not isinstance(value, dict):
         raise ParamsError(
             "background_invalid",
-            'background must be an object like {"type": "solid", "color": "#000000"}.',
+            'background must be an object like {"type": "solid", "color": "#000000"} '
+            'or {"type": "transparent"}.',
         )
     kind = value.get("type", SOLID)
-    if kind in DEFERRED_BACKGROUNDS:
-        raise ParamsError(
-            "background_type_unsupported",
-            f"{kind} backgrounds are not supported yet; use a solid color.",
-        )
-    if kind != SOLID:
+    if kind not in BACKGROUND_TYPES:
         raise ParamsError(
             "background_invalid",
-            f'background type must be "{SOLID}", got {kind!r}.',
+            f'background type must be "{SOLID}" or "{TRANSPARENT}", got {kind!r}.',
         )
+    if kind == TRANSPARENT:
+        if "color" in value:
+            raise ParamsError("background_invalid", "a transparent background has no color.")
+        unknown = sorted(set(value) - {"type"})
+        if unknown:
+            raise ParamsError(
+                "params_field_unknown",
+                f"unknown background fields: {', '.join(unknown)}.",
+            )
+        return {"type": TRANSPARENT}
     unknown = sorted(set(value) - {"type", "color"})
     if unknown:
         raise ParamsError(
@@ -321,7 +334,19 @@ class MmsTextScene(Scene):
     def setup(self) -> None:
         self.params: dict[str, Any] = load_params(params_file_from_env())
         register_bundled_font(self.params["font"])
-        background_color = ManimColor(self.params["background"]["color"])
+        background = self.params["background"]
+        if background["type"] == TRANSPARENT:
+            # The alpha channel comes from ``-t`` / ``--transparent``, which must
+            # already be on the command line: the camera sizes its pixel array
+            # when the scene is built, so raising the flag here would be too late
+            # and the video would come out opaque.
+            if not config.transparent:
+                raise ParamsError(
+                    "background_flag_missing",
+                    "a transparent render needs the --transparent flag on the command line.",
+                )
+            return
+        background_color = ManimColor(background["color"])
         self.camera.background_color = background_color
         config.background_color = background_color
 

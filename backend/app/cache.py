@@ -35,7 +35,13 @@ from typing import Any
 
 from backend.app import app_meta
 from backend.app.models import RenderParams, parse_params
-from backend.app.render import OUTPUT_EXTENSION, QUALITY_PRESETS, TEMPLATE_VERSION
+from backend.app.render import (
+    OUTPUT_EXTENSION,
+    OUTPUT_EXTENSIONS,
+    QUALITY_PRESETS,
+    TEMPLATE_VERSION,
+    extension_for_background,
+)
 from scripts import check_env
 
 logger = logging.getLogger("mms.cache")
@@ -49,11 +55,14 @@ QUALITY_IDS = tuple(QUALITY_PRESETS)
 
 #: One cached video file name, used to recognise cache files without touching anything
 #: else that happens to live in the output directory (logs, downloaded updates, ...).
-#: The two groups are the key and the quality, so the video endpoint (ROADMAP 2.4) can read
-#: a name back into the arguments :func:`video_path` wants instead of parsing it by hand.
+#: The three groups are the key, the quality, and the extension, so the video endpoint
+#: (ROADMAP 2.4) can read a name back into the arguments :func:`video_path` wants
+#: instead of parsing it by hand. The extension is one of
+#: :data:`~backend.app.render.OUTPUT_EXTENSIONS`: MP4 for a solid background, WebM for
+#: the transparent render of ROADMAP 4.1.
 VIDEO_NAME_PATTERN = re.compile(
     rf"^([0-9a-f]{{{KEY_HEX_LENGTH}}})-({'|'.join(re.escape(q) for q in QUALITY_IDS)})"
-    rf"\.{re.escape(OUTPUT_EXTENSION)}$"
+    rf"\.({'|'.join(re.escape(e) for e in OUTPUT_EXTENSIONS)})$"
 )
 
 
@@ -130,8 +139,13 @@ def video_stem(key: str, quality: str) -> str:
     return f"{key}-{quality}"
 
 
-def video_file_name(key: str, quality: str) -> str:
-    """Return ``<sha256>-<quality>.<ext>``, the only name a cached video may have."""
+def video_file_name(key: str, quality: str, extension: str = OUTPUT_EXTENSION) -> str:
+    """Return ``<sha256>-<quality>.<ext>``, the only name a cached video may have.
+
+    The extension is the one :func:`~backend.app.render.extension_for_background`
+    chose for the render's background type; an extension outside
+    :data:`~backend.app.render.OUTPUT_EXTENSIONS` cannot be a cache file name.
+    """
     if not KEY_PATTERN.fullmatch(key):
         raise CacheError(
             "cache_key_invalid",
@@ -144,12 +158,18 @@ def video_file_name(key: str, quality: str) -> str:
             f"quality must be one of {', '.join(QUALITY_IDS)}.",
             {"field": "quality", "allowed": list(QUALITY_IDS)},
         )
-    return f"{video_stem(key, quality)}.{OUTPUT_EXTENSION}"
+    if extension not in OUTPUT_EXTENSIONS:
+        raise CacheError(
+            "extension_invalid",
+            f"extension must be one of {', '.join(OUTPUT_EXTENSIONS)}.",
+            {"field": "extension", "allowed": list(OUTPUT_EXTENSIONS)},
+        )
+    return f"{video_stem(key, quality)}.{extension}"
 
 
-def video_path(output_dir: Path, key: str, quality: str) -> Path:
+def video_path(output_dir: Path, key: str, quality: str, extension: str = OUTPUT_EXTENSION) -> Path:
     """Return where the cached video for ``key`` lives, guaranteed inside ``output_dir``."""
-    name = video_file_name(key, quality)
+    name = video_file_name(key, quality, extension)
     directory = Path(output_dir)
     candidate = (directory / name).resolve()
     if not candidate.is_relative_to(directory.resolve()):
@@ -189,7 +209,8 @@ def find_cached(
             "the requested quality differs from the quality in the parameters.",
             {"requested": quality, "params": validated.quality},
         )
-    path = video_path(output_dir, cache_key(validated, **key_kwargs), quality)
+    extension = extension_for_background(validated.background.type)
+    path = video_path(output_dir, cache_key(validated, **key_kwargs), quality, extension)
     return path if is_cached(path) else None
 
 

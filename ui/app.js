@@ -576,11 +576,16 @@ function presetFormValues(params) {
   return entries;
 }
 
-/** Whether the form right now holds one preset's values, field by field. */
+/** Whether the form right now holds one preset's values, field by field. The comparison ignores
+ *  letter case because a native color box hands back the hex the user picked in lowercase, while
+ *  a preset spells it as written: `#FFFFFF` and `#ffffff` are the same color. */
 function matchesPreset(preset) {
   return presetFormValues(preset.params).every(([name, value]) => {
     const allowed = allowedValue(name, value);
-    return allowed === null || valueOf(name) === allowed;
+    return (
+      allowed === null ||
+      valueOf(name).toLowerCase() === String(allowed).toLowerCase()
+    );
   });
 }
 

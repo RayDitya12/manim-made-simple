@@ -1066,6 +1066,13 @@ def test_the_picker_returns_to_custom_after_a_manual_edit() -> None:
     assert "applyPresetParams(preset.params);" in source
 
 
+def test_a_preset_still_matches_after_the_color_box_lowercases_its_hex() -> None:
+    """A native color input reports `#ffffff` for a preset's `#FFFFFF`, and the two are one
+    color: an exact comparison would drop the picker to "Custom" the instant it was used."""
+    body = app_source().split("function matchesPreset(preset) {", 1)[1].split("\n}", 1)[0]
+    assert "valueOf(name).toLowerCase() === String(allowed).toLowerCase()" in body
+
+
 # ------------------------------------------------------------------ localization (3.5)
 
 

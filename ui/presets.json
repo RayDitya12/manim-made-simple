@@ -1,0 +1,52 @@
+{
+  "presets": [
+    {
+      "id": "intro_title",
+      "params": {
+        "text": "Channel Presents",
+        "animation": "fade_in",
+        "animation_duration": 1.5,
+        "hold_duration": 1.5,
+        "font": "Bebas Neue",
+        "font_size": 140,
+        "text_color": "#FFFFFF",
+        "outline_color": "#000000",
+        "outline_width": 0,
+        "background": { "type": "gradient", "colors": ["#0B3D91", "#041E49"] },
+        "quality": "preview"
+      }
+    },
+    {
+      "id": "lower_third",
+      "params": {
+        "text": "Jane Doe\nVideo Editor",
+        "animation": "typewriter",
+        "animation_duration": 1,
+        "hold_duration": 2,
+        "font": "Inter",
+        "font_size": 64,
+        "text_color": "#FFFFFF",
+        "outline_color": "#101418",
+        "outline_width": 2,
+        "background": { "type": "solid", "color": "#101418" },
+        "quality": "preview"
+      }
+    },
+    {
+      "id": "subtitle",
+      "params": {
+        "text": "This is what a subtitle looks like",
+        "animation": "fade_in",
+        "animation_duration": 0.5,
+        "hold_duration": 2,
+        "font": "Roboto",
+        "font_size": 56,
+        "text_color": "#FFFFFF",
+        "outline_color": "#000000",
+        "outline_width": 4,
+        "background": { "type": "solid", "color": "#000000" },
+        "quality": "preview"
+      }
+    }
+  ]
+}

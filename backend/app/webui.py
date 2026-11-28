@@ -7,7 +7,7 @@ before the Electron shell arrives in ROADMAP 6.1.
 
 The request path is never turned into a filesystem path. :data:`RESOURCES` is a constant
 table of the exact URLs the interface lives at, and each entry names the file to send as a
-literal written in this file. A URL that is not one of those seven strings never reaches a
+literal written in this file. A URL that is not one of those eight strings never reaches a
 lookup, so there is no joined path to traverse, no encoded separator to decode, and no
 symlink to follow. The same table also means the routes and the files cannot drift: the
 loop in :func:`install` registers exactly the paths the table advertises.
@@ -51,6 +51,7 @@ RESOURCES: dict[str, tuple[str, str]] = {
     "/i18n.js": ("i18n.js", MEDIA_TYPES[".js"]),
     "/locales/en.json": ("locales/en.json", MEDIA_TYPES[".json"]),
     "/locales/id.json": ("locales/id.json", MEDIA_TYPES[".json"]),
+    "/presets.json": ("presets.json", MEDIA_TYPES[".json"]),
 }
 
 #: Script, style, media and ``fetch`` may only come from this origin. The UI has no other

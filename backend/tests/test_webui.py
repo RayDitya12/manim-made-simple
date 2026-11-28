@@ -1010,6 +1010,69 @@ def test_the_player_is_sized_from_the_quality_presets() -> None:
     assert presets["preview"] == (854, 480)
 
 
+# ------------------------------------------------------------------ presets (4.3)
+
+
+def presets_source() -> str:
+    return (REPO_ROOT / "ui" / "presets.json").read_text(encoding="utf-8")
+
+
+def preset_ids() -> list[str]:
+    entries = json.loads(presets_source())["presets"]
+    return [str(entry["id"]) for entry in entries]
+
+
+def test_the_backend_serves_the_preset_documents(app: Any) -> None:
+    """The picker reads a plain repo file (ROADMAP 4.3), so the table has to carry it."""
+    assert "/presets.json" in webui.RESOURCES
+    status, headers, _ = asgi_request(app, "/presets.json")
+    assert status == 200
+    assert headers["content-type"] == "application/json; charset=utf-8"
+
+
+@pytest.mark.parametrize("preset_id", preset_ids())
+def test_every_preset_has_a_label_in_both_locales(preset_id: str, locales: Any) -> None:
+    for name, messages in locales.items():
+        key = f"option.preset.{preset_id}"
+        assert key in messages, f"{name}:{preset_id}"
+        assert messages[key].strip(), f"{name}:{preset_id}"
+
+
+def test_the_preset_picker_offers_custom_first() -> None:
+    """An empty value the form rests on when the fields no longer match any style."""
+    english = json.loads((REPO_ROOT / "ui" / "locales" / "en.json").read_text("utf-8"))
+    assert "option.preset.none" in english
+    source = app_source()
+    assert 'custom.value = "";' in source
+    assert 't("option.preset.none")' in source
+
+
+def test_the_preset_picker_is_built_and_the_values_land_through_the_validator() -> None:
+    """A preset is applied field by field under the same `/api/options` rules a remembered
+    setting passes, so the picker cannot push an unusable value into a render request."""
+    source = app_source()
+    assert "return row.build();" in source
+    assert '{ fields: ["preset"], build: buildPresetField }' in source
+    apply_body = source.split("function applyPresetParams(params) {", 1)[1].split("\n}", 1)[0]
+    assert "allowedValue(name, value)" in apply_body
+    assert "presetFormValues(preset.params)" in source
+    assert "PRESETS_ENDPOINT" in source
+
+
+def test_the_picker_returns_to_custom_after_a_manual_edit() -> None:
+    source = app_source()
+    assert 'view.fields.addEventListener("input", refreshPresetSelection);' in source
+    assert 'select.addEventListener("change", () => {' in source
+    assert "applyPresetParams(preset.params);" in source
+
+
+def test_a_preset_still_matches_after_the_color_box_lowercases_its_hex() -> None:
+    """A native color input reports `#ffffff` for a preset's `#FFFFFF`, and the two are one
+    color: an exact comparison would drop the picker to "Custom" the instant it was used."""
+    body = app_source().split("function matchesPreset(preset) {", 1)[1].split("\n}", 1)[0]
+    assert "valueOf(name).toLowerCase() === String(allowed).toLowerCase()" in body
+
+
 # ------------------------------------------------------------------ localization (3.5)
 
 

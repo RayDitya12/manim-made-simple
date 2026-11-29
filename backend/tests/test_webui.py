@@ -335,12 +335,14 @@ def test_the_scripts_only_name_endpoints_the_backend_serves(app: Any) -> None:
     literals = set(re.findall(r'"/api/[a-z_/]*"', source))
     assert {
         '"/api/options"',
+        '"/api/health"',
         '"/api/render"',
         '"/api/jobs/"',
         '"/api/videos/"',
     } == literals
     routes = {getattr(route, "path", "") for route in app.routes}
     assert "/api/options" in routes
+    assert "/api/health" in routes
     assert "/api/render" in routes
     assert any(path.startswith("/api/jobs/") for path in routes)
     assert any(path.startswith("/api/videos/") for path in routes)
@@ -468,6 +470,9 @@ STATUS_KEYS = (
     "status.press_play",
     "status.cancelled",
     "status.failed",
+    "status.check_ok",
+    "status.check_missing",
+    "status.check_unreachable",
 )
 
 #: A storage call may only be made where a refusal is caught, since a private window throws.
@@ -595,7 +600,7 @@ def test_cancel_retires_the_wait_instead_of_submitting_the_form(html: str) -> No
     assert "if (token !== runToken) {" in source
 
 
-@pytest.mark.parametrize("tag", ["generate", "download-hd", "cancel", "retry"])
+@pytest.mark.parametrize("tag", ["generate", "download-hd", "cancel", "retry", "env-recheck"])
 def test_every_button_is_empty_and_named_by_a_locale_key(html: str, tag: str) -> None:
     """No copy in the markup, and no button that defaults to submitting the form."""
     button = re.search(rf'<button[^>]*id="{tag}"[^>]*>\s*</button>', html)
@@ -656,7 +661,8 @@ def test_the_new_actions_are_worded_differently_in_indonesian(key: str, locales:
 #: Foreground and background that carry text the user has to read, in either scheme.
 #: `accent-ink` on `accent` and on `accent-hover` is Generate, at rest and under the pointer;
 #: `ink` on `raise` is the field label when the control it names is hovered; `danger` on
-#: `danger-bg` is the icon beside an error.
+#: `danger-bg` is the icon beside an error; `danger` on `canvas` is the word for a program the
+#: self-check could not find, sitting on the card it is written in (ROADMAP 6.4).
 TEXT_PAIRS = (
     ("ink", "canvas"),
     ("ink", "panel"),
@@ -669,6 +675,7 @@ TEXT_PAIRS = (
     ("accent-ink", "accent-hover"),
     ("ink", "danger-bg"),
     ("danger", "danger-bg"),
+    ("danger", "canvas"),
 )
 
 
@@ -1521,3 +1528,154 @@ def test_the_boot_decides_the_language_before_the_first_paint() -> None:
     # The failure path still needs a locale before it can say anything, and it says it in English,
     # since the only thing that answers in that path is the code of the failed request itself.
     assert body.index("await tryLocale(DEFAULT_LOCALE);") < body.index("showError(failure);")
+
+
+# ----------------------------------------------------------- start-up self-check (6.4)
+
+
+def test_the_self_check_panel_is_closed_until_the_app_answers(html: str) -> None:
+    """The markup claims no status of its own: the section starts `hidden`, is named by its own
+    heading, and only the script opens it, from an answer it actually received."""
+    panel = re.search(r"<section[^>]*id=\"env-check\"[^>]*>", html, flags=re.S)
+    assert panel is not None, "env-check"
+    markup = panel.group(0)
+    assert "hidden" in markup
+    assert 'aria-labelledby="env-check-heading"' in markup
+    heading = re.search(r"<h3[^>]*id=\"env-check-heading\"[^>]*>", html, flags=re.S)
+    assert heading is not None
+    assert 'data-i18n="check.heading"' in heading.group(0)
+
+
+def test_the_error_callout_sits_outside_the_form(html: str) -> None:
+    """The form is hidden until `/api/options` answers, so a callout inside it cannot show the one
+    sentence a start-up failure has: that path ends with the error and never opens the form. The
+    self-check panel sits there too, for the same reason."""
+    form = html.index('<form id="settings"')
+    assert html.index('id="job-error"') < form
+    assert html.index('id="env-check"') < form
+
+
+def test_the_page_keeps_one_polite_line_and_one_alert(html: str) -> None:
+    """A recheck announces through the status line the render already uses. A third live region
+    would have a screen reader talk over the rows the user is reading, and a panel that changes on
+    a timer is exactly the interstitial state the guidance says not to announce."""
+    assert html.count('role="status"') == 1
+    assert html.count('role="alert"') == 1
+    assert "aria-live" not in html
+
+
+def test_the_check_rows_are_the_fields_the_health_endpoint_answers_with(
+    app: Any, locales: dict[str, dict[str, str]]
+) -> None:
+    """One row is one version field of the SPEC.md section 6 payload, spelled as the backend spells
+    it. Rename `ffmpeg_version` there and this is red, instead of the panel quietly reading a
+    missing key as "Not found" on a machine that has FFmpeg installed."""
+    source = app_source()
+    table = source.split("const CHECK_COMPONENTS = [", 1)[1].split("\n];", 1)[0]
+    fields = set(re.findall(r'version: "(\w+)"', table))
+    labels = set(re.findall(r'label: "([\w.]+)"', table))
+    assert fields == {"python_version", "manim_version", "ffmpeg_version"}
+    assert labels == {f"check.component.{name}" for name in ("python", "manim", "ffmpeg")}
+    status, _, body = asgi_request(app, "/api/health")
+    assert status == 200
+    payload = json.loads(body)
+    assert fields <= set(payload), sorted(fields - set(payload))
+    for name, messages in locales.items():
+        for label in labels:
+            assert label in messages, f"{name}:{label}"
+
+
+def test_a_component_that_was_not_found_is_named_and_not_guessed_around() -> None:
+    """The row a degraded payload leaves empty shows the word for missing, in red, rather than a
+    version the script invented or the name of a path: that word is the whole point of saying a
+    missing component clearly (ROADMAP 6.4), and only the payload decides it."""
+    row = app_source().split("function checkRow(component) {", 1)[1].split("\n}", 1)[0]
+    assert "health?.[component.version] ?? null" in row
+    assert 'found === null ? t("check.missing") : String(found)' in row
+    assert 'value.className = found === null ? "check-value is-missing" : "check-value";' in row
+    assert "name.textContent = t(component.label);" in row
+
+
+def test_the_row_names_the_program_and_the_note_only_states_the_consequence(
+    locales: dict[str, dict[str, str]],
+) -> None:
+    """The row is the thing that says which program is missing, and the sentence under the list is
+    the translation of the code the backend answered with -- which already names that program in
+    both languages. Prefixing it with the name again would have the panel read itself out twice,
+    so nothing here maps a code onto a second label (SPEC.md sections 6 and 8)."""
+    source = app_source()
+    assert "CHECK_PROBLEM" not in source
+    body = source.split("function renderCheck() {", 1)[1].split("\n}", 1)[0]
+    assert "errorText(problem)" in body
+    assert "view.checkNote.hidden = problem === null || problem === undefined;" in body
+    assert {"manim_missing", "ffmpeg_missing"} <= backend_error_codes()
+    for name, messages in locales.items():
+        for code, program in (("manim_missing", "Manim"), ("ffmpeg_missing", "FFmpeg")):
+            assert program in messages[f"error.{code}"], f"{name}:{code}"
+
+
+def test_the_self_check_never_delays_the_first_paint() -> None:
+    """The panel is a report, not a gate: the form is revealed on the options the user already
+    waited for, and nothing awaits the health answer, so a slow probe cannot hold up the page and
+    an absent one cannot leave it blank."""
+    body = app_source().split("async function boot() {", 1)[1].split("\nboot();", 1)[0]
+    assert body.count("loadEnvironment();") == 1
+    assert "await loadEnvironment();" not in body
+    assert body.index("view.settings.hidden = false;") < body.index("loadEnvironment();")
+
+
+def test_the_recheck_asks_the_backend_again_and_says_the_answer_out_loud() -> None:
+    """`/api/health` probes the machine per request, so a program installed after start-up really
+    can be found without reopening the app. The outcome lands on the polite line, and the button is
+    held down while the request is in flight so a double press cannot overlap two answers."""
+    source = app_source()
+    body = source.split("function recheckEnvironment() {", 1)[1].split("\n}", 1)[0]
+    assert "view.checkButton.disabled = true;" in body
+    assert "loadEnvironment().finally(() => {" in body
+    assert "view.checkButton.disabled = false;" in body
+    assert 'setStatus("status.check_unreachable");' in body
+    assert 'setStatus(health.error ? "status.check_missing" : "status.check_ok");' in body
+    assert 'view.checkButton.addEventListener("click", recheckEnvironment);' in source
+
+
+def test_switching_language_says_the_rows_again_in_the_new_one() -> None:
+    """The list is built by the script, so `applyText` cannot reach it: the switch re-renders the
+    panel from the payload it holds, the same way it rebuilds the form."""
+    switch = app_source().split("async function switchLocale(requested) {", 1)[1].split("\n}", 1)[0]
+    assert "if (health !== null) {\n    renderCheck();\n  }" in switch
+    assert "else if" not in switch
+
+
+@pytest.mark.parametrize("key", ["check.heading", "check.explainer", "check.missing"])
+def test_the_new_self_check_copy_is_actually_indonesian(
+    key: str, locales: dict[str, dict[str, str]]
+) -> None:
+    """The guard ROADMAP 3.5 sets for new strings, applied to the ones this task adds."""
+    assert locales["id"][key] != locales["en"][key], key
+
+
+def test_the_program_names_are_not_translated(locales: dict[str, dict[str, str]]) -> None:
+    """Python, Manim and FFmpeg are the names of the programs, not copy. A reader who has to
+    install one looks for that spelling in the terminal, so neither file renames it (SPEC.md
+    section 8 keeps the surrounding sentences translated, which the test above holds)."""
+    for name, messages in locales.items():
+        assert messages["check.component.python"] == "Python", name
+        assert messages["check.component.manim"] == "Manim", name
+        assert messages["check.component.ffmpeg"] == "FFmpeg", name
+
+
+def test_the_check_card_is_a_sunken_report_and_not_another_field_group() -> None:
+    """The panel holds facts the app measured, so it sits inside one rule on the canvas surface
+    and takes no accent: Generate stays the only filled control on the screen, and the only red in
+    the card is the program that is missing (unslop pass 2, WCAG 1.4.1 aside)."""
+    css = style_source()
+    card = css.split(".check {", 1)[1].split("}", 1)[0]
+    assert "var(--canvas)" in card
+    assert "border: 1px solid var(--line)" in card
+    assert "var(--accent)" not in card
+    missing = css.split(".check-value.is-missing {", 1)[1].split("}", 1)[0]
+    assert "var(--danger)" in missing
+    row = css.split(".check-row {", 1)[1].split("}", 1)[0]
+    assert "color:" not in row, "the rows take the ink of the page, not a color of their own"
+    for block in (card, missing, css.split(".check-note {", 1)[1].split("}", 1)[0]):
+        assert "box-shadow" not in block

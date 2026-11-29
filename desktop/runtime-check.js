@@ -14,7 +14,13 @@ const path = require("node:path");
 const { developmentPython, runtimeLayout } = require("./runtime.js");
 
 const repoRoot = path.join(__dirname, "..");
-const install = path.join("C:", "fake-install", "resources");
+// A folder that does not exist, spelled the way this engine reads an absolute path: a Windows
+// drive letter is not absolute to Node running on Linux, and the checks below ask exactly that.
+const install = path.join(
+  path.sep === "\\" ? "C:" : "/",
+  "fake-install",
+  "resources",
+);
 const problems = [];
 
 function check(label, ok, detail) {

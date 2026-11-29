@@ -185,6 +185,25 @@ def test_find_executable_reports_a_clear_error(fetch_runtimes, tmp_path) -> None
     assert info.value.code == "runtime_file_missing"
 
 
+def test_find_executable_skips_the_venv_redirector(fetch_runtimes, tmp_path) -> None:
+    """python-build-standalone ships a python.exe that only works inside a virtualenv."""
+
+    stub = tmp_path / "Lib" / "venv" / "scripts" / "nt"
+    stub.mkdir(parents=True)
+    (stub / "python.exe").write_bytes(b"redirector")
+    (tmp_path / "python.exe").write_bytes(b"interpreter")
+    assert fetch_runtimes.find_executable(tmp_path, "python.exe") == tmp_path / "python.exe"
+
+
+def test_find_executable_takes_the_shallowest_candidate(fetch_runtimes, tmp_path) -> None:
+    (tmp_path / "bin").mkdir(parents=True)
+    (tmp_path / "bin" / "ffmpeg").write_bytes(b"binary")
+    doc = tmp_path / "usr" / "share" / "doc"
+    doc.mkdir(parents=True)
+    (doc / "ffmpeg").write_bytes(b"documentation")
+    assert fetch_runtimes.find_executable(tmp_path, "ffmpeg") == tmp_path / "bin" / "ffmpeg"
+
+
 def test_fetch_archive_verifies_a_bad_digest(fetch_runtimes, tmp_path) -> None:
     payload = _tar_gz({"python/python.exe": b"pe"})
     opener = RecordingOpener({"https://x/y.tar.gz": payload})

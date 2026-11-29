@@ -389,17 +389,26 @@ def payload_root(extracted: Path) -> Path:
 
 
 def find_executable(root: Path, exe_name: str) -> Path:
-    """Locate an executable by name inside an unpacked runtime."""
+    """Locate the real executable of an unpacked runtime by name.
+
+    The shallowest match wins: python-build-standalone ships a ``python.exe`` redirector
+    under ``Lib/venv/scripts/nt`` that only works inside a virtualenv, and it sorts before
+    the interpreter at the root of the tree.
+    """
 
     if not root.is_dir():
         raise FetchError("runtime_file_missing", f"'{root}' does not exist.")
-    for path in sorted(root.rglob(exe_name)):
-        if path.is_file():
-            return path
-    raise FetchError(
-        "runtime_file_missing",
-        f"no '{exe_name}' under '{root}'; the upstream archive layout changed.",
-    )
+    candidates = [
+        path
+        for path in root.rglob(exe_name)
+        if path.is_file() and "venv" not in path.relative_to(root).parts
+    ]
+    if not candidates:
+        raise FetchError(
+            "runtime_file_missing",
+            f"no '{exe_name}' under '{root}'; the upstream archive layout changed.",
+        )
+    return min(candidates, key=lambda path: (len(path.relative_to(root).parts), str(path)))
 
 
 def place(payload: Path, destination: Path) -> Path:

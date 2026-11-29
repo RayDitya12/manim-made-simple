@@ -34,6 +34,7 @@ import {
 
 const ENDPOINTS = {
   options: "/api/options",
+  health: "/api/health",
   render: "/api/render",
   job: "/api/jobs/",
   video: "/api/videos/",
@@ -174,6 +175,10 @@ const ELEMENT_IDS = {
   frame: "preview-frame",
   frameText: "preview-frame-text",
   frameMeta: "preview-meta",
+  check: "env-check",
+  checkList: "env-check-list",
+  checkNote: "env-check-note",
+  checkButton: "env-recheck",
 };
 
 let options = null;
@@ -201,6 +206,11 @@ let lastAction = null;
  *  goes silent or keeps an English sentence after the user asks for Indonesian. */
 let lastStatusKey = null;
 let lastError = null;
+
+/** The `GET /api/health` body: which interpreter, which Manim and which FFmpeg this backend
+ *  found on this machine when it answered (ROADMAP 6.4). `null` until it does, so the self-check
+ *  panel can stay off the screen instead of stating a status nobody measured. */
+let health = null;
 
 /** A failure that already has the SPEC.md section 6 shape the error line shows. */
 class ApiFailure extends Error {
@@ -664,6 +674,75 @@ async function loadPresets() {
   }
 }
 
+/** The three programs `/api/health` reports, in the order a person reading a problem wants them:
+ *  the interpreter, then Manim, then FFmpeg (ROADMAP 6.4). Each entry names the version field of
+ *  the payload and the locale key that spells the program out, so a row never claims a number for
+ *  a program the backend did not find. */
+const CHECK_COMPONENTS = [
+  { version: "python_version", label: "check.component.python" },
+  { version: "manim_version", label: "check.component.manim" },
+  { version: "ffmpeg_version", label: "check.component.ffmpeg" },
+];
+
+/** One row of the list: the program, and its version or the word for not finding it. */
+function checkRow(component) {
+  const row = document.createElement("li");
+  row.className = "check-row";
+  const name = document.createElement("span");
+  name.className = "check-name";
+  name.textContent = t(component.label);
+  const value = document.createElement("span");
+  const found = health?.[component.version] ?? null;
+  value.className = found === null ? "check-value is-missing" : "check-value";
+  value.textContent = found === null ? t("check.missing") : String(found);
+  row.append(name, value);
+  return row;
+}
+
+/** Draw the panel from the payload the backend last read off this machine. The row is what names
+ *  the program that is missing, so the sentence under the list is only the code's own translation
+ *  -- the same path a failed render takes, which is why one problem is worded one way wherever it
+ *  surfaces and never twice in one line. */
+function renderCheck() {
+  if (health === null) {
+    return;
+  }
+  view.checkList.replaceChildren(...CHECK_COMPONENTS.map(checkRow));
+  const problem = health.error;
+  view.checkNote.hidden = problem === null || problem === undefined;
+  view.checkNote.textContent = view.checkNote.hidden ? "" : errorText(problem);
+  view.check.hidden = false;
+}
+
+/** Ask this backend what it can run here. Called without waiting: the panel is a report, not a
+ *  gate, and a backend that never answers has nothing measured to say. The render request reports
+ *  that failure on its own, in the callout, so nothing here invents a status to cover for it. */
+async function loadEnvironment() {
+  try {
+    health = await requestJson(ENDPOINTS.health);
+    renderCheck();
+  } catch {
+    health = null;
+    view.check.hidden = true;
+  }
+}
+
+/** Ask again, for the person who has just installed what was missing. `/api/health` reads the
+ *  machine per request, so this does pick up a change made after the app started. The answer is
+ *  announced through the polite line the page already has, because a third live region would talk
+ *  over the two that carry a render. */
+function recheckEnvironment() {
+  view.checkButton.disabled = true;
+  loadEnvironment().finally(() => {
+    view.checkButton.disabled = false;
+    if (health === null) {
+      setStatus("status.check_unreachable");
+      return;
+    }
+    setStatus(health.error ? "status.check_missing" : "status.check_ok");
+  });
+}
+
 /** The values every control holds right now, in the shape :func:`applyFormValues` writes back.
  *  The background object is split into its controls, so a language switch keeps the choice
  *  of transparent (ROADMAP 4.1), the gradient pair (ROADMAP 4.2), the values a preset put
@@ -721,6 +800,9 @@ async function switchLocale(requested) {
   }
   if (lastError !== null) {
     view.errorText.textContent = errorText(lastError);
+  }
+  if (health !== null) {
+    renderCheck();
   }
   view.language.value = requested;
 }
@@ -1212,6 +1294,10 @@ async function boot() {
   setStatus("status.ready");
   view.settings.hidden = false;
 
+  // After the form is on screen, and not awaited: which programs this machine has is a report the
+  // user reads when they want it, never a gate between them and the first field (ROADMAP 6.4).
+  loadEnvironment();
+
   // The browser enforces the min, max and maxlength this form was built with, and
   // `reportValidity` shows the complaint and moves focus to the first bad field.
   view.settings.addEventListener("submit", (event) => {
@@ -1221,6 +1307,7 @@ async function boot() {
   view.download.addEventListener("click", () => requestRender("hd"));
   view.cancel.addEventListener("click", cancelRender);
   view.retry.addEventListener("click", () => requestRender(lastAction));
+  view.checkButton.addEventListener("click", recheckEnvironment);
 }
 
 boot();

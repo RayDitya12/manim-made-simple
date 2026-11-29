@@ -421,6 +421,89 @@ button:disabled {
   background: var(--raise);
 }
 
+/* The start-up self-check (ROADMAP 6.4). A report the app wrote about this machine, so it sits
+   sunk into the pane behind one rule instead of wearing the accent: the only red in it is the
+   program that is not there, and the sentence under the list is the same translation the error
+   callout would use for that code. */
+.check {
+  display: grid;
+  gap: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  padding: 1rem;
+}
+
+/* The card's own label: the same size as the pane heading above it, but in the ink the pane
+   heading does not use, because this one sits inside a border rather than opening a column. */
+.check h3 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.check-explainer {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+}
+
+/* Three rows, no bullets: a list of facts, not of choices. `replaceChildren` fills it from the
+   health payload, so the values are the ones this backend read. */
+.check-list {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.check-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.875rem;
+}
+
+/* The version is a figure, so it takes the mono ramp the meta line uses. It is allowed to break
+   inside its own column: a build string like `n9.1-6-gb2efecda3d-20261128` is what the machine
+   really reports, and the name of the program it belongs to stays on one line beside it. */
+.check-value {
+  min-inline-size: 0;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  color: var(--ink-muted);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.check-name {
+  flex: none;
+}
+
+.check-value.is-missing {
+  color: var(--danger);
+}
+
+.check-note {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--danger);
+}
+
+.check button {
+  justify-self: start;
+  min-block-size: 2rem;
+  padding: 0.25rem 0.75rem;
+  background: var(--panel);
+  font-size: 0.875rem;
+}
+
+.check button:hover {
+  background: var(--raise);
+}
+
 /* The output pane holds the video's own frame. `app.js` writes the three custom properties
    below: the two colours the user asked their video to have, and the aspect ratio of the
    quality preset that is selected. They are the real values, not a stand-in. */

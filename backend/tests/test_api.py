@@ -142,6 +142,19 @@ def test_health_names_a_missing_ffmpeg_with_a_stable_code() -> None:
     assert payload["error"]["code"] == "ffmpeg_missing"
 
 
+def test_ffmpeg_health_message_names_no_path_or_variable() -> None:
+    """The English fallback must stay a plain sentence (AGENTS.md section 2).
+
+    One sentence serves a machine with no FFmpeg at all and a packaged app whose bundled
+    runtime is broken, so neither a filesystem path nor a variable name may appear in it.
+    """
+    unavailable = {"available": False, "version": None, "source": None}
+    message = api_main.health_payload(ffmpeg=lambda: unavailable)["error"]["message"]
+    assert message
+    assert "MTS_" not in message
+    assert "/" not in message and "\\" not in message
+
+
 def test_pyav_libraries_count_as_an_available_ffmpeg() -> None:
     info = api_main.ffmpeg_info(
         lambda: ffmpeg_result(ok=False, warn_only=True, version="6.1.1", source="pyav")
@@ -161,6 +174,22 @@ def test_ffmpeg_with_neither_cli_nor_pyav_is_unavailable() -> None:
         "version": None,
         "source": None,
     }
+
+
+def test_packaged_app_without_its_bundled_ffmpeg_is_degraded() -> None:
+    """A hard FFmpeg failure outranks the PyAV version, so the self-check can name it.
+
+    In development a missing CLI is a warning and health stays ok (SPEC.md section 6).
+    The installed app is the case ROADMAP 6.4 cares about: the program it lacks is the
+    one the installer shipped, so the check reports it instead of hiding it behind PyAV.
+    """
+    info = api_main.ffmpeg_info(
+        lambda: ffmpeg_result(ok=False, warn_only=False, version="8.1.3", source="pyav")
+    )
+    assert info == {"available": False, "version": None, "source": None}
+    payload = api_main.health_payload(ffmpeg=lambda: info)
+    assert payload["status"] == "degraded"
+    assert payload["error"]["code"] == "ffmpeg_missing"
 
 
 # ------------------------------------------------------------------ /api/options

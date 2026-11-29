@@ -128,7 +128,11 @@ and `--force` redoes the whole thing.
 
 `resources/ffmpeg/bin/ffmpeg` is what `MTS_FFMPEG` points at in a packaged build,
 and `resources/python` is what the Electron shell starts the backend with once
-ROADMAP 6.4 wires them together. macOS has no entry yet: its experimental Phase 8
+ROADMAP 6.4 wires them together. That wiring is one rule, not a convention: when the
+shell also sets `MTS_PACKAGED=1`, the backend refuses an `ffmpeg` found on `PATH`
+entirely, so a broken bundle reports `ffmpeg_missing` instead of quietly borrowing a
+program from the machine. Without `MTS_PACKAGED`, the terminal workflow above keeps its
+`PATH` fallback. macOS has no entry yet: its experimental Phase 8
 build needs an FFmpeg source nobody has verified, so the script refuses that
 target instead of guessing.
 

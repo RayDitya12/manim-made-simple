@@ -41,15 +41,16 @@ from pathlib import Path
 from typing import Any
 
 from backend.app.models import GRADIENT, TRANSPARENT, RenderParamsError, parse_params
+from scripts import check_env
 
 logger = logging.getLogger("mms.render")
 
 PARAMS_ENV_VAR = "MTS_PARAMS"
 #: Absolute path to the FFmpeg binary the gradient composite step runs. Packaged
-#: builds point this at the runtime fetched by ROADMAP 6.3; during development an
-#: unset variable falls back to `ffmpeg` on PATH (SPEC.md section 7: never PATH for
-#: the packaged app).
-FFMPEG_ENV_VAR = "MTS_FFMPEG"
+#: builds point this at the runtime fetched by ROADMAP 6.3, and a packaged build never
+#: looks at PATH (SPEC.md section 7, ROADMAP 6.4); the lookup itself lives in
+#: :func:`scripts.check_env.resolve_ffmpeg_cli`, which ``/api/health`` uses too.
+FFMPEG_ENV_VAR = check_env.FFMPEG_ENV_VAR
 SCENE_PATH = Path(__file__).resolve().parents[1] / "scenes" / "text_scene.py"
 SCENE_CLASS = "MmsTextScene"
 OUTPUT_EXTENSION = "mp4"
@@ -225,22 +226,30 @@ def render_video(params: Mapping[str, Any], output_dir: Path, file_stem: str) ->
         shutil.rmtree(work_dir, ignore_errors=True)
 
 
+#: What the user is told per reason, keyed by ``check_env.FfmpegLookup.reason``. The
+#: stable code is what the UI translates; these are the English fallbacks.
+FFMPEG_MISSING_MESSAGE: dict[str, str] = {
+    "env_file_missing": "the FFmpeg program this app was configured to use does not exist.",
+    "packaged_unconfigured": "the app did not receive the location of its own FFmpeg.",
+    "not_found": "a gradient background needs the FFmpeg program, which is not installed.",
+}
+
+
 def _resolve_ffmpeg() -> str:
     """The FFmpeg binary the gradient composite step may run (SPEC.md section 7).
 
-    ``MTS_FFMPEG`` is the packaged build's answer (ROADMAP 6.3 fetches the runtime,
-    6.4 forbids PATH there); development falls back to a plain ``ffmpeg`` lookup.
-    A gradient render is the one route that truly needs the CLI: PyAV's libraries
-    encode the clips but no composite command can be built from them here.
+    One rule for every caller: :func:`scripts.check_env.resolve_ffmpeg_cli`. ``MTS_FFMPEG``
+    wins, and a packaged build never falls back to a program found on PATH (ROADMAP 6.4).
+    A gradient render is the one route that truly needs the CLI: PyAV's libraries encode the
+    clips but no composite command can be built from them here.
     """
-    configured = os.environ.get(FFMPEG_ENV_VAR, "").strip()
-    executable = configured or (shutil.which("ffmpeg") or "")
-    if not executable or not Path(executable).is_file():
+    lookup = check_env.resolve_ffmpeg_cli()
+    if lookup.path is None:
         raise RenderError(
             "ffmpeg_missing",
-            "a gradient background needs the FFmpeg program, which is not installed.",
+            FFMPEG_MISSING_MESSAGE.get(lookup.reason, FFMPEG_MISSING_MESSAGE["not_found"]),
         )
-    return executable
+    return str(lookup.path)
 
 
 def _channel_expression(low: int, high: int, height: int) -> str:

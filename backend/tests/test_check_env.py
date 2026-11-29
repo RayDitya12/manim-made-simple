@@ -52,6 +52,8 @@ def test_manim_present_reports_version(check_env, monkeypatch) -> None:
 
 
 def test_ffmpeg_missing_is_a_warning(check_env, monkeypatch) -> None:
+    monkeypatch.delenv(check_env.FFMPEG_ENV_VAR, raising=False)
+    monkeypatch.delenv(check_env.PACKAGED_ENV_VAR, raising=False)
     monkeypatch.setattr(check_env.shutil, "which", lambda _name: None)
     monkeypatch.setattr(check_env, "pyav_ffmpeg_version", lambda: "9.0.2")
     result = check_env.check_ffmpeg()
@@ -62,6 +64,8 @@ def test_ffmpeg_missing_is_a_warning(check_env, monkeypatch) -> None:
 
 
 def test_ffmpeg_missing_without_pyav_still_only_warns(check_env, monkeypatch) -> None:
+    monkeypatch.delenv(check_env.FFMPEG_ENV_VAR, raising=False)
+    monkeypatch.delenv(check_env.PACKAGED_ENV_VAR, raising=False)
     monkeypatch.setattr(check_env.shutil, "which", lambda _name: None)
     monkeypatch.setattr(check_env, "pyav_ffmpeg_version", lambda: None)
     result = check_env.check_ffmpeg()
@@ -80,6 +84,8 @@ def test_pyav_fallback_finds_the_real_library(check_env) -> None:
 
 
 def test_ffmpeg_version_parsed(check_env, monkeypatch) -> None:
+    monkeypatch.delenv(check_env.FFMPEG_ENV_VAR, raising=False)
+    monkeypatch.delenv(check_env.PACKAGED_ENV_VAR, raising=False)
     monkeypatch.setattr(check_env.shutil, "which", lambda _name: "/usr/bin/ffmpeg")
 
     def fake_runner(cmd, **_kwargs):
@@ -94,6 +100,8 @@ def test_ffmpeg_version_parsed(check_env, monkeypatch) -> None:
 
 
 def test_ffmpeg_nonzero_exit_is_failure(check_env, monkeypatch) -> None:
+    monkeypatch.delenv(check_env.FFMPEG_ENV_VAR, raising=False)
+    monkeypatch.delenv(check_env.PACKAGED_ENV_VAR, raising=False)
     monkeypatch.setattr(check_env.shutil, "which", lambda _name: "ffmpeg")
 
     def fake_runner(cmd, **_kwargs):
@@ -105,6 +113,97 @@ def test_ffmpeg_nonzero_exit_is_failure(check_env, monkeypatch) -> None:
 def test_parse_ffmpeg_version_fallback(check_env) -> None:
     assert check_env._parse_ffmpeg_version("") == "unknown"
     assert check_env._parse_ffmpeg_version("banner with no keyword here") == "unknown"
+
+
+def _version_runner(seen: list[str]):
+    """A runner that records which binary it was asked to probe."""
+
+    def run(cmd, **_kwargs):
+        seen.append(cmd[0])
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout="ffmpeg version 9.1 Copyright (c) the FFmpeg developers\n", stderr=""
+        )
+
+    return run
+
+
+def test_bundled_env_var_wins_over_a_program_on_path(check_env, tmp_path, monkeypatch) -> None:
+    """The whole point of ROADMAP 6.4: the runtime the app ships is the one it uses."""
+
+    bundled = tmp_path / "ffmpeg.exe"
+    bundled.write_bytes(b"binary")
+    monkeypatch.setattr(check_env.shutil, "which", lambda _name: "C:\\Users\\x\\ffmpeg.exe")
+    seen: list[str] = []
+    result = check_env.check_ffmpeg(
+        runner=_version_runner(seen),
+        environ={check_env.FFMPEG_ENV_VAR: str(bundled)},
+    )
+    assert result.ok
+    assert result.source == "cli"
+    assert seen == [str(bundled)], "the probe ran the bundled binary, not the one on PATH"
+
+
+def test_packaged_app_never_consults_path(check_env, monkeypatch) -> None:
+    monkeypatch.setattr(check_env.shutil, "which", lambda _name: "C:\\Users\\x\\ffmpeg.exe")
+
+    def never(*_args, **_kwargs):  # pragma: no cover - proves nothing is run
+        raise AssertionError("a packaged app must not probe a program found on PATH")
+
+    result = check_env.check_ffmpeg(runner=never, environ={check_env.PACKAGED_ENV_VAR: "1"})
+    assert not result.ok
+    assert not result.warn_only, "the installer was supposed to bring this program"
+    assert check_env.FFMPEG_ENV_VAR in result.detail
+    assert "resources" in result.hint
+
+
+def test_packaged_app_with_its_bundled_binary_is_usable(check_env, tmp_path, monkeypatch) -> None:
+    bundled = tmp_path / "ffmpeg.exe"
+    bundled.write_bytes(b"binary")
+    monkeypatch.setattr(check_env.shutil, "which", lambda _name: None)
+    result = check_env.check_ffmpeg(
+        runner=_version_runner([]),
+        environ={check_env.PACKAGED_ENV_VAR: "1", check_env.FFMPEG_ENV_VAR: str(bundled)},
+    )
+    assert result.ok
+    assert str(bundled) in result.detail
+
+
+def test_env_var_naming_a_missing_file_does_not_fall_back_to_path(
+    check_env, tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(check_env.shutil, "which", lambda _name: "/usr/bin/ffmpeg")
+    seen: list[str] = []
+    result = check_env.check_ffmpeg(
+        runner=_version_runner(seen),
+        environ={check_env.FFMPEG_ENV_VAR: str(tmp_path / "gone.exe")},
+    )
+    assert not result.ok
+    assert seen == [], "a broken MTS_FFMPEG names a broken install, not a cue to use another one"
+    assert check_env.FFMPEG_ENV_VAR in result.detail
+    assert "fetch_runtimes" in result.hint
+
+
+def test_resolve_reasons_name_the_lookup_that_failed(check_env, tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(check_env.shutil, "which", lambda _name: None)
+    assert check_env.resolve_ffmpeg_cli({}).reason == "not_found"
+    assert check_env.resolve_ffmpeg_cli({"MTS_PACKAGED": "true"}).reason == (
+        "packaged_unconfigured"
+    )
+    assert check_env.resolve_ffmpeg_cli({"MTS_FFMPEG": str(tmp_path / "gone")}).reason == (
+        "env_file_missing"
+    )
+    good = tmp_path / "ffmpeg"
+    good.write_bytes(b"binary")
+    lookup = check_env.resolve_ffmpeg_cli({"MTS_FFMPEG": str(good)})
+    assert lookup.path == str(good)
+    assert lookup.source == "bundled"
+
+
+def test_is_packaged_reads_only_truthy_values(check_env) -> None:
+    assert check_env.is_packaged({}) is False
+    assert check_env.is_packaged({"MTS_PACKAGED": "0"}) is False
+    assert check_env.is_packaged({"MTS_PACKAGED": " 1 "}) is True
+    assert check_env.is_packaged({"MTS_PACKAGED": "ON"}) is True
 
 
 def test_main_exit_code_reflects_failures(check_env, monkeypatch, capsys) -> None:

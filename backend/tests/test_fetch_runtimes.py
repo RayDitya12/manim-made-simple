@@ -400,6 +400,35 @@ def test_read_manim_pin_needs_an_exact_pin(fetch_runtimes, tmp_path) -> None:
     assert info.value.code == "pin_missing"
 
 
+def test_run_checked_reads_a_real_process(fetch_runtimes) -> None:
+    """The fakes cannot prove the subprocess plumbing, so one test spawns a real child."""
+
+    marker = "fetch-runtimes-stdout"
+    assert marker in fetch_runtimes.run_checked([sys.executable, "-c", f"print('{marker}')"])
+    assert f"Python {sys.version_info.major}" in fetch_runtimes.check_python(
+        Path(sys.executable), expected_version=str(sys.version_info.major)
+    )
+
+
+def test_run_checked_turns_a_bad_child_into_a_code(fetch_runtimes) -> None:
+    with pytest.raises(fetch_runtimes.FetchError) as info:
+        fetch_runtimes.run_checked([sys.executable, "-c", "import sys; sys.exit(3)"])
+    assert info.value.code == "runtime_check_failed"
+    assert "exited with 3" in info.value.message
+
+    with pytest.raises(fetch_runtimes.FetchError) as not_runnable:
+        fetch_runtimes.run_checked(
+            [str(Path(sys.executable).parent / "no-such-python-xyz"), "--version"]
+        )
+    assert not_runnable.value.code == "runtime_not_runnable"
+
+
+def test_check_python_refuses_a_different_interpreter(fetch_runtimes) -> None:
+    with pytest.raises(fetch_runtimes.FetchError) as info:
+        fetch_runtimes.check_python(Path(sys.executable), expected_version="1.2.3")
+    assert info.value.code == "python_version_mismatch"
+
+
 def test_fetched_runtimes_stay_out_of_git(fetch_runtimes) -> None:
     """SPEC.md section 10: bundled binaries are fetched, never committed."""
 

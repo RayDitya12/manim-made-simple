@@ -444,12 +444,12 @@ def run_checked(
     except OSError as exc:
         raise FetchError("runtime_not_runnable", f"could not run '{args[0]}': {exc}") from exc
     if completed.returncode != 0:
-        detail = (completed.output or "").strip()[-2000:]
+        detail = (completed.stdout or "").strip()[-2000:]
         raise FetchError(
             "runtime_check_failed",
             f"'{' '.join(args)}' exited with {completed.returncode}:\n{detail}",
         )
-    return completed.output or ""
+    return completed.stdout or ""
 
 
 def read_manim_pin(requirements: Path = REQUIREMENTS_FILE) -> str:

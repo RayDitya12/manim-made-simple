@@ -1,0 +1,228 @@
+"""Tests for the packaged Windows build (ROADMAP task 6.4, part 3).
+
+The installer cannot be produced or installed inside CI, so what these tests pin is the
+contract between the three files that have to agree about the install folder:
+``desktop/electron-builder.json`` (what is placed where), ``desktop/runtime.js`` (what the
+shell reads back) and ``scripts/check_env.py`` (what the backend honors). A drift between
+them is the bug that only ever shows up in an installed app, on somebody else's machine,
+which is why each pair is checked here rather than by hand.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts import check_env
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DESKTOP = REPO_ROOT / "desktop"
+CONFIG_FILE = DESKTOP / "electron-builder.json"
+
+
+@pytest.fixture(scope="module")
+def config() -> dict[str, Any]:
+    return json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+
+
+@pytest.fixture(scope="module")
+def runtime_source() -> str:
+    return (DESKTOP / "runtime.js").read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def main_source() -> str:
+    return (DESKTOP / "main.js").read_text(encoding="utf-8")
+
+
+def _extra_resources(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The payload map: where each piece lands inside the install's ``resources`` folder."""
+    return {entry["to"]: entry for entry in config["extraResources"] if "to" in entry}
+
+
+def test_the_builder_makes_the_nsis_installer_the_roadmap_asks_for(
+    config: dict[str, Any],
+) -> None:
+    assert config["directories"]["output"] == "dist"
+    targets = config["win"]["target"]
+    assert [entry["target"] for entry in targets] == ["nsis"]
+    assert targets[0]["arch"] == ["x64"]
+    nsis = config["nsis"]
+    assert nsis["oneClick"] is False, "a one-click installer hides where the app went"
+    assert nsis["allowToChangeInstallationDirectory"] is False
+    assert nsis["runAfterFinish"] is False, "a silent install must not open a window"
+    assert nsis["artifactName"].endswith("${ext}"), "the name keeps the real extension"
+    assert "-win-" in nsis["artifactName"], "the file says which platform it is"
+
+
+def test_the_app_installs_for_this_user_and_leaves_their_videos_alone(
+    config: dict[str, Any],
+) -> None:
+    """SPEC.md section 6 puts rendered videos in a per-user folder, outside the install.
+
+    An installer that wiped the app data on uninstall would delete work the user still has,
+    and one that needed elevation would put the app where their videos are not.
+    """
+    nsis = config["nsis"]
+    assert nsis["perMachine"] is False
+    assert nsis["allowElevation"] is False
+    assert nsis["deleteAppDataOnUninstall"] is False
+
+
+def test_every_payload_the_shell_reads_is_placed_by_the_builder(
+    config: dict[str, Any], runtime_source: str
+) -> None:
+    """The shell builds four paths out of ``process.resourcesPath``; each needs a file there.
+
+    Reading the module rather than restating it is the point: the layout is decided once, in
+    ``runtime.js``, and this test only asks whether the builder agrees.
+    """
+    placed = _extra_resources(config)
+    for destination in (
+        "python",
+        "app_meta.json",
+        "backend",
+        "ui",
+        "scripts/check_env.py",
+        "manifest.json",
+    ):
+        assert destination in placed, f"nothing places {destination} in the install"
+    assert "ffmpeg/bin/ffmpeg.exe" in placed, "the encoder has no destination"
+    for name in ("python", "ffmpeg", "backend", "ui", "scripts", "app_meta.json"):
+        assert name in runtime_source, f"runtime.js never mentions {name}"
+
+
+def test_the_shell_and_the_builder_agree_on_the_runtime_variable_names(
+    runtime_source: str,
+) -> None:
+    """``MTS_PACKAGED`` and ``MTS_FFMPEG`` are the backend's own names (SPEC.md section 7).
+
+    The packaged app is only honest about its bundled FFmpeg if the variable the shell sets
+    is the one ``check_env`` reads, so the strings are compared to the constants instead of
+    being written twice.
+    """
+    assert check_env.PACKAGED_ENV_VAR in runtime_source
+    assert check_env.FFMPEG_ENV_VAR in runtime_source
+    development = runtime_source.split('mode: "development"', 1)[1]
+    development = development.split('mode: "packaged"', 1)[0]
+    assert "env: {}," in development, "development sets a runtime variable of its own"
+    packaged = runtime_source.split('mode: "packaged"', 1)[1]
+    assert f"{check_env.PACKAGED_ENV_VAR}:" in packaged
+    assert f"{check_env.FFMPEG_ENV_VAR}:" in packaged
+
+
+def test_only_the_encoder_the_app_runs_travels_with_it(
+    config: dict[str, Any],
+) -> None:
+    """The FFmpeg download carries ``ffmpeg``, ``ffprobe`` and ``ffplay`` at ~170 MB each.
+
+    The app runs the first and neither the backend nor the interface reads the other two, so
+    shipping them would triple the runtime's weight for files nobody opens.
+    """
+    text = CONFIG_FILE.read_text(encoding="utf-8")
+    assert "ffplay" not in text
+    assert "ffprobe" not in text
+    ffmpeg_entry = _extra_resources(config)["ffmpeg/bin/ffmpeg.exe"]
+    assert Path(ffmpeg_entry["from"]).name == "ffmpeg.exe"
+
+
+def test_the_payload_leaves_the_suite_and_the_development_bytecode_out(
+    config: dict[str, Any],
+) -> None:
+    """What the app does not carry matters as much as what it does.
+
+    The test suite is dead weight in an install, and the bytecode cache this machine's
+    interpreter wrote beside the sources would travel as if it belonged to the bundled one.
+    """
+    backend_filter = _extra_resources(config)["backend"]["filter"]
+    assert "!tests/**" in backend_filter
+    assert "!**/__pycache__/**" in backend_filter
+
+
+def test_the_builder_ships_every_module_the_shell_requires(
+    config: dict[str, Any], main_source: str
+) -> None:
+    """A local ``require`` the ``files`` list omits is invisible until the app is installed.
+
+    In development the whole folder is on disk, so nothing complains.
+    """
+    local_requires: set[str] = set()
+    for name in ("main.js", "preload.js", "security.js", "runtime.js"):
+        source = (DESKTOP / name).read_text(encoding="utf-8")
+        local_requires.update(re.findall(r'require\("\./([^"]+)"\)', source))
+    assert local_requires, "the shell stopped requiring its own files"
+    shipped = set(config["files"])
+    assert local_requires <= shipped, f"not packed: {sorted(local_requires - shipped)}"
+    assert "package.json" in shipped
+    assert "main.js" in json.loads((DESKTOP / "package.json").read_text(encoding="utf-8"))["main"]
+
+
+def test_the_installer_is_named_after_the_app_the_window_shows(
+    config: dict[str, Any],
+) -> None:
+    app_meta = json.loads((REPO_ROOT / "app_meta.json").read_text(encoding="utf-8"))
+    assert config["productName"] == app_meta["name"]
+    assert config["nsis"]["shortcutName"] == app_meta["name"]
+    assert config["appId"].endswith(app_meta["slug"])
+
+
+def test_the_installer_output_is_never_committed(config: dict[str, Any]) -> None:
+    ignore = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+    assert f"desktop/{config['directories']['output']}/" in ignore
+
+
+def test_the_sources_the_builder_copies_are_in_the_repository(
+    config: dict[str, Any],
+) -> None:
+    """Everything except the fetched runtimes must be here, because CI has no ``resources/``.
+
+    The three ``resources/`` entries are what ``scripts/fetch_runtimes.py`` writes (task 6.3)
+    and are gitignored, so they are only checked on a machine that has fetched them.
+    """
+    for entry in config["extraResources"]:
+        source = (DESKTOP / entry["from"]).resolve()
+        under_fetched_runtimes = source.is_relative_to(REPO_ROOT / "resources")
+        if under_fetched_runtimes and not source.exists():
+            continue  # task 6.3 has not been run on this machine
+        assert source.exists(), f"{entry['from']} is not in the repository"
+
+
+def test_the_layout_rules_hold_in_the_engine_the_shell_runs_in() -> None:
+    """Run the shell's own layout check in Node, the interpreter Electron embeds.
+
+    ``runtime.js`` is pure, so this exercises the real module rather than a translation of it:
+    both platforms, both modes, and the two variables a packaged app is handed.
+    """
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed, so the shell's layout check cannot be run here")
+    result = subprocess.run(
+        [node, str(DESKTOP / "runtime-check.js")],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 0, f"runtime-check said: {result.stdout}\n{result.stderr}"
+    assert "all runtime layout checks hold" in result.stdout
+    assert "FAIL" not in result.stdout
+
+
+def test_the_packaged_backend_is_started_from_its_payload_folder(
+    main_source: str, config: dict[str, Any]
+) -> None:
+    """The backend finds ``ui/`` and ``scripts/`` as siblings of its own package, so the
+    working directory the shell gives it is part of the layout contract, not a detail.
+    """
+    assert "cwd: runtime.backendRoot" in main_source
+    assert "...runtime.env" in main_source
+    assert "MTS_PORT" in main_source
+    assert "MTS_DATA_DIR" in main_source
+    assert "isPackaged: app.isPackaged" in main_source
+    assert _extra_resources(config)["backend"]["to"] == "backend"

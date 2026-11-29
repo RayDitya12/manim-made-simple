@@ -1,0 +1,49 @@
+{
+  "appId": "com.manim-made-simple.manim-made-simple",
+  "productName": "Manim Made Simple",
+  "copyright": "Manim Made Simple contributors",
+  "directories": {
+    "output": "dist"
+  },
+  "publish": null,
+  "asar": true,
+  "npmRebuild": false,
+  "files": [
+    "main.js",
+    "preload.js",
+    "runtime.js",
+    "security.js",
+    "package.json"
+  ],
+  "extraResources": [
+    { "from": "../app_meta.json", "to": "app_meta.json" },
+    {
+      "from": "../backend",
+      "to": "backend",
+      "filter": ["**/*", "!tests/**", "!**/__pycache__/**"]
+    },
+    { "from": "../scripts/check_env.py", "to": "scripts/check_env.py" },
+    { "from": "../ui", "to": "ui" },
+    { "from": "../resources/python", "to": "python" },
+    {
+      "from": "../resources/ffmpeg/bin/ffmpeg.exe",
+      "to": "ffmpeg/bin/ffmpeg.exe"
+    },
+    { "from": "../resources/manifest.json", "to": "manifest.json" }
+  ],
+  "win": {
+    "target": [{ "target": "nsis", "arch": ["x64"] }]
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowElevation": false,
+    "allowToChangeInstallationDirectory": false,
+    "createDesktopShortcut": "always",
+    "createStartMenuShortcut": true,
+    "deleteAppDataOnUninstall": false,
+    "runAfterFinish": false,
+    "shortcutName": "Manim Made Simple",
+    "artifactName": "manim-made-simple-${version}-win-${arch}.${ext}"
+  }
+}

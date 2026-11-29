@@ -6,9 +6,12 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "build:win": "electron-builder --win nsis --x64",
+    "runtime-check": "node runtime-check.js",
     "security-check": "electron security-check.js"
   },
   "devDependencies": {
-    "electron": "45.5.0"
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
   }
 }

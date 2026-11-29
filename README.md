@@ -127,14 +127,49 @@ that Python, and records the result in `resources/manifest.json`. Nothing in
 and `--force` redoes the whole thing.
 
 `resources/ffmpeg/bin/ffmpeg` is what `MTS_FFMPEG` points at in a packaged build,
-and `resources/python` is what the Electron shell starts the backend with once
-ROADMAP 6.4 wires them together. That wiring is one rule, not a convention: when the
+and `resources/python` is what the Electron shell starts the backend with there.
+That wiring is one rule, not a convention: when the
 shell also sets `MTS_PACKAGED=1`, the backend refuses an `ffmpeg` found on `PATH`
 entirely, so a broken bundle reports `ffmpeg_missing` instead of quietly borrowing a
 program from the machine. Without `MTS_PACKAGED`, the terminal workflow above keeps its
 `PATH` fallback. macOS has no entry yet: its experimental Phase 8
 build needs an FFmpeg source nobody has verified, so the script refuses that
 target instead of guessing.
+
+### Windows installer
+
+`desktop/` builds it with electron-builder (NSIS). Fetch the runtimes first, then:
+
+```bash
+cd desktop
+npm install
+npm run build:win    # desktop/dist/manim-made-simple-<version>-win-x64.exe
+```
+
+The installer carries everything the app renders with, so the machine it lands on needs
+neither Python nor FFmpeg. Inside its `resources` folder:
+
+| Path                                                       | What it is                                                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `python/`                                                  | python-build-standalone with Manim and the backend's dependencies           |
+| `ffmpeg/bin/ffmpeg.exe`                                    | the encoder; `ffplay` and `ffprobe` are left out because nothing reads them |
+| `backend/`, `ui/`, `scripts/check_env.py`, `app_meta.json` | the app itself, in the sibling layout the backend already resolves from     |
+| `manifest.json`                                            | which build of each runtime was fetched, with its SHA-256                   |
+
+The shell starts that interpreter by absolute path and hands the backend
+`MTS_PACKAGED=1` and `MTS_FFMPEG`, so nothing is looked up in `PATH`, and the
+self-check screen names the three programs the install really runs.
+`npm run runtime-check` proves that layout; with `--resources <install>\resources`
+it audits one real install file by file.
+
+Installs are per-user (`%LOCALAPPDATA%\Programs\Manim Made Simple`) and need no
+administrator rights; a silent `installer.exe /S` does not open a window.
+Uninstalling leaves the rendered videos in `%APPDATA%\manim-made-simple` alone,
+because those are the user's work rather than the app's files.
+
+The build is not code-signed, so Windows SmartScreen warns on the first run and some
+antivirus tools flag unsigned NSIS installers (SPEC.md section 12). Signing belongs to a
+release setup, not to this code. The app icon is still Electron's default.
 
 ## Repository layout
 

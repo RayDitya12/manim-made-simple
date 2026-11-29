@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Manim Made Simple security check</title>
+    <!-- Loaded first, so its violation listener exists before anything below is refused. -->
+    <script src="/probe.js"></script>
+  </head>
+  <body>
+    <!-- One element per thing the check expects the policy to refuse: an inline script,
+         a script from another origin, an image from another origin, and a link to a page
+         that is not the app's own. All of them are deliberately *not* allowed to work. -->
+    <script>
+      window.__inlineRan = true;
+    </script>
+    <script src="https://example.invalid/refused.js"></script>
+    <img src="https://example.invalid/refused.png" alt="" />
+    <a id="external-link" href="https://example.invalid/refused-page"
+      >external link</a
+    >
+  </body>
+</html>

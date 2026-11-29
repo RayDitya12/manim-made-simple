@@ -10,9 +10,8 @@
 // packaged build (ROADMAP 6.3/6.4); the port and data-directory plumbing below is
 // already what they will use.
 //
-// Security settings required by SPEC.md section 10 (contextIsolation, no nodeIntegration,
-// sandbox, external links to the system browser) are set at window creation; ROADMAP 6.2
-// is the task that proves them and adds the CSP work.
+// The security settings SPEC.md section 10 asks for live in `security.js`, which this file
+// only wires up. `npm run security-check` proves them against a live window.
 
 const {
   app,
@@ -26,6 +25,7 @@ const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
+const { attachWindowSecurity, webPreferences } = require("./security.js");
 
 /** Repository root: one level above desktop/. The backend module path needs it as cwd. */
 const repoRoot = path.join(__dirname, "..");
@@ -288,22 +288,16 @@ function createWindow(baseUrl) {
     minHeight: 620,
     show: false,
     title: appMeta.name,
-    webPreferences: {
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      webSecurity: true,
-      preload: path.join(__dirname, "preload.js"),
-    },
+    webPreferences: webPreferences(path.join(__dirname, "preload.js")),
   });
   mainWindow.setMenuBarVisibility(false);
   mainWindow.once("ready-to-show", () => mainWindow.show());
-  // SPEC.md section 10: the only page this window ever shows is its own backend.
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:/i.test(url)) {
-      void shell.openExternal(url);
-    }
-    return { action: "deny" };
+  // SPEC.md section 10: the only page this window ever shows is its own backend, and a
+  // link to anywhere else is opened by the operating system instead of inside the app.
+  attachWindowSecurity({
+    webContents: mainWindow.webContents,
+    ownOrigin: new URL(baseUrl).origin,
+    openExternal: (url) => shell.openExternal(url),
   });
   mainWindow.webContents.on("render-process-gone", (_event, details) => {
     log(

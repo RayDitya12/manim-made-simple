@@ -70,7 +70,7 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
 
 - [x] **6.1 Electron shell**: spawn the backend on a random free port (127.0.0.1), wait for `/api/health`, open the window, kill the child on quit and on crash.
   Acceptance: `npm start` runs the full app against the development Python; closing the window leaves no stray process (show the process list).
-- [ ] **6.2 Electron security settings** per SPEC.md section 10. *(Owner review required.)*
+- [x] **6.2 Electron security settings** per SPEC.md section 10. *(Owner review required.)*
   Acceptance: test or screenshot shows `contextIsolation` on, `nodeIntegration` off, CSP active, external links open in the system browser.
 - [ ] **6.3 Runtime fetch scripts**: `scripts/` downloads python-build-standalone and FFmpeg for the target OS, installs Manim into that Python.
   Acceptance: on a clean folder, the script produces `resources/python` and `resources/ffmpeg`; `resources/python -m manim --version` works; nothing is committed to git.

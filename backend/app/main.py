@@ -148,9 +148,12 @@ def health_payload(
     if manim_value is None:
         error = error_object("manim_missing", "Manim is not installed in this Python.")
     elif not ffmpeg_value["available"]:
+        # Deliberately free of paths and variable names: this is the English fallback the
+        # UI shows only when a locale lacks the translation, and the same sentence has to
+        # be true for a machine without FFmpeg and for a packaged app whose own bundle
+        # is broken (ROADMAP 6.4) -- which is also why it no longer mentions PyAV.
         error = error_object(
-            "ffmpeg_missing",
-            "no FFmpeg was found, not even the one bundled with PyAV.",
+            "ffmpeg_missing", "FFmpeg is missing, so this app has no FFmpeg it can run."
         )
     else:
         error = None

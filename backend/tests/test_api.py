@@ -142,6 +142,19 @@ def test_health_names_a_missing_ffmpeg_with_a_stable_code() -> None:
     assert payload["error"]["code"] == "ffmpeg_missing"
 
 
+def test_ffmpeg_health_message_names_no_path_or_variable() -> None:
+    """The English fallback must stay a plain sentence (AGENTS.md section 2).
+
+    One sentence serves a machine with no FFmpeg at all and a packaged app whose bundled
+    runtime is broken, so neither a filesystem path nor a variable name may appear in it.
+    """
+    unavailable = {"available": False, "version": None, "source": None}
+    message = api_main.health_payload(ffmpeg=lambda: unavailable)["error"]["message"]
+    assert message
+    assert "MTS_" not in message
+    assert "/" not in message and "\\" not in message
+
+
 def test_pyav_libraries_count_as_an_available_ffmpeg() -> None:
     info = api_main.ffmpeg_info(
         lambda: ffmpeg_result(ok=False, warn_only=True, version="6.1.1", source="pyav")

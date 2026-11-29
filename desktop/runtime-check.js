@@ -116,18 +116,24 @@ if (resourcesArgument !== -1) {
     const target = path.join(resources, relative);
     check(label, fs.existsSync(target), target);
   }
-  for (const extra of ["ffplay.exe", "ffprobe.exe"]) {
-    const target = path.join(resources, "ffmpeg", "bin", extra);
-    check(`${extra} is not shipped`, !fs.existsSync(target), target);
+  const absent = [
+    ["ffplay.exe is not shipped", path.join("ffmpeg", "bin", "ffplay.exe")],
+    ["ffprobe.exe is not shipped", path.join("ffmpeg", "bin", "ffprobe.exe")],
+    // The builder's filter leaves the test suite out of the payload. Bytecode caches cannot be
+    // claimed here: Python writes its own beside the app's sources the first time it runs, so
+    // an install that has been opened once always has them.
+    [
+      "the test suite does not travel with the app",
+      path.join("backend", "tests"),
+    ],
+  ];
+  for (const [label, relative] of absent) {
+    const target = path.join(resources, relative);
+    const found = fs.existsSync(target);
+    // A path is named only when it is really there, so a passing line never reads as if the
+    // thing it just declared absent exists.
+    check(label, !found, found ? `found ${target}` : "");
   }
-  // The builder's filter leaves the test suite out of the payload. Bytecode caches cannot be
-  // claimed here: Python writes its own beside the app's sources the first time it runs, so
-  // an install that has been opened once always has them.
-  check(
-    "the test suite does not travel with the app",
-    !fs.existsSync(path.join(resources, "backend", "tests")),
-    path.join(resources, "backend", "tests"),
-  );
 }
 
 if (problems.length > 0) {

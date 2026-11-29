@@ -108,9 +108,29 @@ parameters match. `MTS_DATA_DIR` says where; without it the OS default is used
 `~/Library/Application Support/manim-made-simple` on macOS). Electron sets it to
 its `userData` folder in Phase 6.
 
-The packaged app bundles its own Python (via python-build-standalone), Manim
-and FFmpeg; those fetch scripts arrive in later roadmap phases. During
-development the backend runs against your activated Python environment.
+### Bundled runtimes
+
+The packaged app never uses the user's Python or FFmpeg (SPEC.md section 4), so
+both are fetched into `resources/`:
+
+```bash
+python scripts/fetch_runtimes.py        # windows or linux x64, this machine by default
+resources\python\python.exe -m manim --version   # Manim Community 0.22.1
+```
+
+The script downloads python-build-standalone (MPL-2.0) and an FFmpeg build
+(FFmpeg-Builds, GPL-3.0), checks each archive against a SHA-256 — pinned for the
+Python tag, read from the upstream `checksums.sha256` for FFmpeg — unpacks them
+into `resources/python` and `resources/ffmpeg`, installs `requirements.txt` into
+that Python, and records the result in `resources/manifest.json`. Nothing in
+`resources/` or `downloads/` is committed; a finished fetch is left alone by the next run,
+and `--force` redoes the whole thing.
+
+`resources/ffmpeg/bin/ffmpeg` is what `MTS_FFMPEG` points at in a packaged build,
+and `resources/python` is what the Electron shell starts the backend with once
+ROADMAP 6.4 wires them together. macOS has no entry yet: its experimental Phase 8
+build needs an FFmpeg source nobody has verified, so the script refuses that
+target instead of guessing.
 
 ## Repository layout
 

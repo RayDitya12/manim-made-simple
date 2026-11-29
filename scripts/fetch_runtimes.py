@@ -31,8 +31,9 @@ Usage::
     python scripts/fetch_runtimes.py --platform linux --dest /tmp/runtimes
     python scripts/fetch_runtimes.py --force         # fetch and install again
 
-Standard library only, no new dependency. Archives are cached in ``downloads/``, so a
-second run without ``--force`` makes no network call.
+Standard library only, no new dependency. A destination that already holds a matching
+fetch is left alone, and ``downloads/`` keeps the archives, so a second run finishes with
+no network call; ``--force`` redoes everything and re-checks each digest.
 """
 
 from __future__ import annotations

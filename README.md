@@ -58,6 +58,19 @@ environment as the backend on it, waits for `/api/health`, and opens the window.
 Closing the window also ends the backend process; nothing needs a second terminal.
 `MTS_PYTHON` overrides which interpreter is used.
 
+Prove the window's security settings (SPEC.md section 10) on your own machine:
+
+```bash
+cd desktop
+npm run security-check   # prints one line per rule, exits non-zero if any rule failed
+```
+
+The check opens real Electron windows and asks them to do what a renderer must not be
+able to do: run an inline or remote script, call `eval`, reach the network or the local
+disk, read Node from the page, and navigate to a page that is not the app's. The policy
+it tests against is the one the backend sends, read from `backend/app/webui.py`, and two
+control windows show that each probe is capable of reporting success.
+
 Render a video and poll the job:
 
 ```bash

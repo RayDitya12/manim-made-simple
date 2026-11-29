@@ -5,10 +5,10 @@
 // served UI, and make sure the child is dead when this app is gone, on every path that
 // ends the app (window close, quit, a crashed renderer, a failed startup).
 //
-// Development mode only: the interpreter is the repository's own Python environment and
-// the backend is `python -m backend.app.main`. The bundled runtimes arrive with the
-// packaged build (ROADMAP 6.3/6.4); the port and data-directory plumbing below is
-// already what they will use.
+// The backend is always `python -m backend.app.main`, run from whichever folder holds its
+// siblings: the repository in development, the install's own payload once the app is
+// packaged. `runtime.js` decides that layout and the two environment variables a packaged
+// app carries its bundled Python and FFmpeg through (ROADMAP 6.4, SPEC.md section 7).
 //
 // The security settings SPEC.md section 10 asks for live in `security.js`, which this file
 // only wires up. `npm run security-check` proves them against a live window.
@@ -26,14 +26,25 @@ const fs = require("node:fs");
 const net = require("node:net");
 const path = require("node:path");
 const { attachWindowSecurity, webPreferences } = require("./security.js");
+const { developmentPython, runtimeLayout } = require("./runtime.js");
 
 /** Repository root: one level above desktop/. The backend module path needs it as cwd. */
 const repoRoot = path.join(__dirname, "..");
 
+/**
+ * Which tree this shell runs from, and therefore which interpreter, which working
+ * directory and which two runtime variables the backend gets. Decided once, here, from
+ * what Electron knows about its own install (ROADMAP 6.4).
+ */
+const runtime = runtimeLayout({
+  isPackaged: app.isPackaged,
+  resourcesPath: process.resourcesPath,
+  repoRoot,
+  platform: process.platform,
+});
+
 /** The one place the product name lives (SPEC.md). */
-const appMeta = JSON.parse(
-  fs.readFileSync(path.join(repoRoot, "app_meta.json"), "utf8"),
-);
+const appMeta = JSON.parse(fs.readFileSync(runtime.appMetaFile, "utf8"));
 
 // Name the app before userData is touched, otherwise Electron names the folder
 // "electron-app" and SPEC.md section 6's per-user data directory drifts from the slug.
@@ -65,22 +76,20 @@ function log(message) {
 /**
  * The interpreter the backend runs on.
  *
- * Development uses the repository's own .venv when it exists. `MTS_PYTHON` overrides it,
- * which is also the hook the packaged build will use for the bundled runtime
- * (ROADMAP 6.3/6.4): that one must never come from PATH (SPEC.md section 4).
+ * A packaged app runs the interpreter that travelled inside it, named by an absolute path
+ * and never looked up (SPEC.md section 4). Development uses the repository's own `.venv`,
+ * with `MTS_PYTHON` as the developer's override.
  */
 function pythonBinary() {
-  if (process.env.MTS_PYTHON) {
-    return process.env.MTS_PYTHON;
+  if (runtime.python !== null) {
+    return runtime.python;
   }
-  const exe = process.platform === "win32" ? "python.exe" : "python";
-  const venv = path.join(
+  return developmentPython({
     repoRoot,
-    ".venv",
-    process.platform === "win32" ? "Scripts" : "bin",
-    exe,
-  );
-  return fs.existsSync(venv) ? venv : exe;
+    platform: process.platform,
+    env: process.env,
+    exists: fs.existsSync,
+  });
 }
 
 /** Ask the OS for a port this process can bind right now. */
@@ -191,6 +200,9 @@ async function healthOnce(url) {
 async function startBackend(port) {
   const env = {
     ...process.env,
+    // A packaged app: the bundled interpreter and the bundled encoder, both named by
+    // absolute path, and the flag that stops the backend from looking either up in PATH.
+    ...runtime.env,
     MTS_PORT: String(port),
     // SPEC.md section 6: the backend's data directory. Electron's userData is the app's,
     // so videos land where the product promises and never next to the executable.
@@ -200,10 +212,12 @@ async function startBackend(port) {
     NODE_ENV: "production",
   };
   const args = ["-m", "backend.app.main"];
-  log(`starting backend: ${pythonBinary()} ${args.join(" ")} (port ${port})`);
+  log(
+    `starting backend (${runtime.mode}): ${pythonBinary()} ${args.join(" ")} (port ${port})`,
+  );
 
   const child = spawn(pythonBinary(), args, {
-    cwd: repoRoot,
+    cwd: runtime.backendRoot,
     env,
     stdio: ["ignore", "pipe", "pipe"],
     detached: process.platform !== "win32",
@@ -311,6 +325,26 @@ function createWindow(baseUrl) {
   void mainWindow.loadURL(`${baseUrl}/`);
 }
 
+/**
+ * The one sentence that fits how this app was obtained.
+ *
+ * A development checkout can be repaired by setting up its environment; an installed app
+ * carries its own interpreter, so telling someone to build a virtualenv would send them
+ * after something their install does not have.
+ */
+function startupAdvice() {
+  if (runtime.mode === "packaged") {
+    return (
+      `The programs that travel inside this app are missing or damaged. ` +
+      `Reinstall ${appMeta.name}.`
+    );
+  }
+  return (
+    `If the Python environment is missing, run the development setup ` +
+    `from README.md first:\n  python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt`
+  );
+}
+
 async function launch() {
   let baseUrl;
   try {
@@ -322,8 +356,7 @@ async function launch() {
     stopBackend();
     dialog.showErrorBox(
       `${appMeta.name} could not start`,
-      `${error.message}\n\nIf the Python environment is missing, run the development setup ` +
-        `from README.md first:\n  python -m venv .venv && .venv/Scripts/pip install -r requirements-dev.txt`,
+      `${error.message}\n\n${startupAdvice()}`,
     );
     // quit(), not exit(): exit would skip will-quit and cut the dialog off unread.
     app.quit();

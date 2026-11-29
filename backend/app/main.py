@@ -29,7 +29,9 @@ is a single command and one browser tab.
 
 FFmpeg follows the rule established by ``scripts/check_env.py``: a missing
 ``ffmpeg`` command line binary is a warning, not a failure, because Manim CE 0.22.1
-encodes through PyAV, whose wheel bundles the FFmpeg libraries. The versions come
+encodes through PyAV, whose wheel bundles the FFmpeg libraries. That leniency is for
+development only: in the packaged app the binary is one the installer itself shipped,
+so its absence is ``ffmpeg_missing`` and a degraded status (ROADMAP 6.4). The versions come
 from the installed packages at request time rather than from the lockfile, so a
 report that names a version is a report about the interpreter that is really running.
 
@@ -115,6 +117,10 @@ def ffmpeg_info(check_ffmpeg: Callable[[], check_env.CheckResult] | None = None)
     """
 
     result = (check_ffmpeg or check_env.check_ffmpeg)()
+    if not result.ok and not result.warn_only:
+        # A hard failure -- a binary that will not run, or a packaged app whose bundled
+        # FFmpeg is missing (ROADMAP 6.4). No version string makes that usable.
+        return {"available": False, "version": None, "source": None}
     if not result.version:
         return {"available": False, "version": None, "source": None}
     return {"available": True, "version": result.version, "source": result.source}

@@ -11,9 +11,7 @@ Three kinds of check, in this order:
 from __future__ import annotations
 
 import json
-import os
 import re
-import shutil
 import sys
 import tempfile
 import time
@@ -271,10 +269,51 @@ def test_falling_back_to_the_path_lookup_finds_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv(render.FFMPEG_ENV_VAR, raising=False)
-    monkeypatch.setattr(render.shutil, "which", lambda _name: None)
+    monkeypatch.delenv(render.check_env.PACKAGED_ENV_VAR, raising=False)
+    monkeypatch.setattr(render.check_env.shutil, "which", lambda _name: None)
     with pytest.raises(render.RenderError) as excinfo:
         render._resolve_ffmpeg()
     assert excinfo.value.code == "ffmpeg_missing"
+
+
+def test_development_falls_back_to_a_program_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The terminal workflow of SPEC.md section 4 stage 1 keeps working."""
+
+    on_path = tmp_path / "ffmpeg"
+    on_path.write_bytes(b"binary")
+    monkeypatch.delenv(render.FFMPEG_ENV_VAR, raising=False)
+    monkeypatch.delenv(render.check_env.PACKAGED_ENV_VAR, raising=False)
+    monkeypatch.setattr(render.check_env.shutil, "which", lambda _name: str(on_path))
+    assert render._resolve_ffmpeg() == str(on_path)
+
+
+def test_packaged_app_refuses_a_program_found_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ROADMAP 6.4: the installed app renders with its own runtimes or not at all."""
+
+    monkeypatch.setenv(render.check_env.PACKAGED_ENV_VAR, "1")
+    monkeypatch.delenv(render.FFMPEG_ENV_VAR, raising=False)
+    monkeypatch.setattr(
+        render.check_env.shutil, "which", lambda _name: str(tmp_path / "user-ffmpeg.exe")
+    )
+    with pytest.raises(render.RenderError) as excinfo:
+        render._resolve_ffmpeg()
+    assert excinfo.value.code == "ffmpeg_missing"
+    assert str(tmp_path) not in excinfo.value.message, "no path from this machine reaches the UI"
+
+
+def test_bundled_env_var_is_the_binary_a_packaged_app_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundled = tmp_path / "ffmpeg.exe"
+    bundled.write_bytes(b"binary")
+    monkeypatch.setenv(render.check_env.PACKAGED_ENV_VAR, "1")
+    monkeypatch.setenv(render.FFMPEG_ENV_VAR, str(bundled))
+    monkeypatch.setattr(render.check_env.shutil, "which", lambda _name: None)
+    assert render._resolve_ffmpeg() == str(bundled)
 
 
 def test_gradient_moves_the_alpha_clip_then_composites(
@@ -475,8 +514,15 @@ def test_renders_a_one_second_real_preview_clip(tmp_path: Path) -> None:
 
 
 def _ffmpeg_cli() -> str | None:
-    """The FFmpeg binary a real composite test may use, or None to skip."""
-    return os.environ.get(render.FFMPEG_ENV_VAR, "").strip() or shutil.which("ffmpeg")
+    """The FFmpeg binary a real composite test may use, or None to skip.
+
+    Asked through the app's own resolver, so the skip tracks exactly the binary the
+    gradient step would run -- including the bundled one named by ``MTS_FFMPEG``.
+    """
+    try:
+        return render._resolve_ffmpeg()
+    except render.RenderError:
+        return None
 
 
 @pytest.mark.skipif(_ffmpeg_cli() is None, reason="the gradient composite needs the FFmpeg CLI")

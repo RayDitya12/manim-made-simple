@@ -86,7 +86,7 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
 
 ## Phase 8: macOS (experimental)
 
-- [ ] **8.1 macOS builds in CI** (arm64 and x64), marked allowed-to-fail, labeled experimental in the README with the "Open Anyway" steps. *(Owner review required.)*
+- [x] **8.1 macOS builds in CI** (arm64 and x64), marked allowed-to-fail, labeled experimental in the README with the "Open Anyway" steps. *(Owner review required.)*
   Acceptance: CI produces `.dmg` artifacts; README caveat present. No claim that it works unless someone has tested it.
 
 ## Phase 9: Release

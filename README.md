@@ -265,9 +265,12 @@ Two things make this build uncertain, and the CI log prints the evidence for bot
 arguing about them:
 
 - **Cairo.** `pycairo` is a dependency of Manim, and PyPI has never published a macOS wheel of
-  it, so the bundled interpreter compiles it against the Cairo from Homebrew. The compiled
-  module may ask that folder for `libcairo` every time it loads, which a Mac without Homebrew
-  does not have. The `otool -L` lines in the build log show what the module actually asks for.
+  it, so the bundled interpreter compiles it against the Cairo from Homebrew. The build log
+  shows what the compiled module then asks for: `otool -L` on `cairo/_cairo.cpython-311-darwin.so`
+  names `/opt/homebrew/opt/cairo/lib/libcairo.2.dylib`, an absolute path into Homebrew. A Mac
+  that has no Homebrew in that location cannot load it, which is the first thing to look at if
+  the app quits at startup. The encoder is not one of these risks: both images carry an FFmpeg
+  configured with `--enable-gpl --enable-libx264`, the encoder the app renders with.
 - **Signing.** There is no Apple certificate, so the app is unsigned and not notarised. macOS
   will not start it on first launch.
 

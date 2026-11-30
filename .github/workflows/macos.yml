@@ -81,11 +81,15 @@ jobs:
       # The acceptance of ROADMAP 8.1 is a .dmg, not a working app, so these lines are the
       # record of what the payload really links against. A cairo or pango path under
       # $(brew --prefix) here is a machine-wide dependency the installer does not carry
-      # (SPEC.md section 12, risk 1).
+      # (SPEC.md section 12, risk 1). The libx264 check is the one part of the record that has
+      # to hold: backend/app/render.py encodes the gradient composite with that encoder, so an
+      # FFmpeg build without it cannot produce a video the app knows how to make.
       - name: Record what the payload needs from the system
         run: |
           resources/python/bin/python3 -m manim --version
           resources/ffmpeg/bin/ffmpeg -version | head -n 1
+          resources/ffmpeg/bin/ffmpeg -version | grep '^configuration:'
+          resources/ffmpeg/bin/ffmpeg -encoders | grep -F libx264
           find resources/python/lib/python3.11/site-packages \
             -name '*.so' -maxdepth 2 | sort | head -n 20
           for module in resources/python/lib/python3.11/site-packages/cairo/*.so \

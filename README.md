@@ -240,8 +240,9 @@ build is not signed, and its icon is still Electron's default.
 ### macOS disk image (experimental)
 
 macOS is not a supported platform yet. CI builds a disk image for both Apple silicon and
-Intel, and nothing more: no one working on this project has opened one of those images on a
-Mac, so nothing below is a promise that the app renders there. The build is marked
+Intel, and renders one real video on each with the payload's own interpreter and encoder. That
+is as far as it goes: no one working on this project has opened one of those images on a Mac,
+so nothing below is a promise that the app window starts there. The build is marked
 allowed-to-fail, which means a red macOS job never stops a Windows or Linux release.
 
 The same payload, built on a Mac:
@@ -249,6 +250,7 @@ The same payload, built on a Mac:
 ```bash
 brew install cairo pkg-config           # pycairo has no macOS wheel, see the note below
 python3 scripts/fetch_runtimes.py --platform macos-arm64   # or macos-x64
+python3 scripts/smoke_render.py       # one clip rendered by the payload, media/smoke/
 cd desktop
 npm install
 npm run build:mac:arm64      # desktop/dist/manim-made-simple-<version>-mac-arm64.dmg
@@ -269,8 +271,11 @@ arguing about them:
   shows what the compiled module then asks for: `otool -L` on `cairo/_cairo.cpython-311-darwin.so`
   names `/opt/homebrew/opt/cairo/lib/libcairo.2.dylib`, an absolute path into Homebrew. A Mac
   that has no Homebrew in that location cannot load it, which is the first thing to look at if
-  the app quits at startup. The encoder is not one of these risks: both images carry an FFmpeg
-  configured with `--enable-gpl --enable-libx264`, the encoder the app renders with.
+  the app quits at startup. The render step of the job runs on that same machine, where
+  Homebrew is installed, so it proves the payload can draw frames and nothing about a Mac that
+  has no Homebrew. The encoder is not one of these risks: each job carries an FFmpeg configured
+  with `--enable-gpl --enable-libx264` and writes a clip that FFmpeg reads back as
+  `Video: h264 (High)`.
 - **Signing.** There is no Apple certificate, so the app is unsigned and not notarised. macOS
   will not start it on first launch.
 

@@ -25,10 +25,16 @@ in the constants below:
   encodes with libx264). That ``n9.1`` archive is rebuilt from time to time, so rather
   than a stale pin the script reads the release's own ``checksums.sha256`` and verifies
   the download against it.
+* `imageio-ffmpeg <https://pypi.org/project/imageio-ffmpeg/>`_ (BSD-2-Clause wrapper; the
+  FFmpeg inside it is a GPL build) for macOS only, because the FFmpeg-Builds release
+  checked on 2026-11-30 lists 49 assets and none of them is a macOS one. The wheel is
+  fetched for its binary, not installed: the digest and URL come from PyPI's own metadata
+  for the pinned version, so nothing here goes stale when the release is rebuilt.
 
-Only the two official platforms of SPEC.md section 3 have verified coordinates; macOS is
-refused instead of guessed at, because its experimental Phase 8 build needs an FFmpeg
-source nobody has checked yet.
+Windows, Linux and the two macOS architectures of SPEC.md section 3 have verified
+coordinates. ``pycairo``, which manim needs, publishes no macOS wheel at all (checked
+across every release on PyPI), so a macOS build compiles it against Homebrew's Cairo and
+:func:`check_macos_build_tools` names what has to be installed first.
 
 Usage::
 
@@ -81,6 +87,12 @@ FFMPEG_CHECKSUMS_URL = (
     "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/"
     f"{FFMPEG_RELEASE_TAG}/checksums.sha256"
 )
+#: The macOS encoder: FFmpeg-Builds publishes no macOS asset, so this wheel's binary is
+#: used instead. Its version is pinned and its digest read from PyPI's metadata at fetch time.
+IMAGEIO_PACKAGE = "imageio-ffmpeg"
+IMAGEIO_VERSION = "0.8.2"
+IMAGEIO_PYPI_URL = f"https://pypi.org/pypi/{IMAGEIO_PACKAGE}/{IMAGEIO_VERSION}/json"
+MAC_FFMPEG_MEMBER_PREFIX = "ffmpeg-macos-"
 USER_AGENT = "manim-made-simple-fetch-runtimes"
 CHUNK_BYTES = 1 << 20
 PROGRESS_EVERY_MIB = 25
@@ -99,6 +111,8 @@ LINUX_PKG_CONFIG_MODULES = ("cairo", "pango")
 #: faces of libraries the finished modules link against at run time too, which is why the
 #: AppImage ships the compiled modules and not the libraries (SPEC.md section 12, risk 1).
 LINUX_BUILD_PACKAGES = "build-essential pkg-config libcairo2-dev libpango1.0-dev"
+#: What the same compile needs on macOS: the command line tools plus Homebrew's Cairo.
+MAC_BUILD_PACKAGES = "cairo pkg-config"
 
 #: How URLs are read; tests replace it with an in-memory double.
 Opener = Callable[[str], io.IOBase]
@@ -120,11 +134,17 @@ class Target:
     name: str
     arch: str
     pbs_triple: str
-    ffmpeg_slug: str
-    ffmpeg_extension: str
     python_exe_name: str
     ffmpeg_exe_name: str
     python_sha256: str
+    #: ``archive``: the upstream build arrives as a zip/tar with a ``bin`` folder. ``wheel``:
+    #: the encoder is one standalone binary inside a PyPI wheel, which is the macOS case.
+    ffmpeg_kind: str = "archive"
+    ffmpeg_slug: str = ""
+    ffmpeg_extension: str = ""
+    ffmpeg_release: str = FFMPEG_BRANCH
+    ffmpeg_wheel: str = ""
+    ffmpeg_binary_prefix: str = ""
 
 
 TARGETS: dict[str, Target] = {
@@ -148,6 +168,42 @@ TARGETS: dict[str, Target] = {
         ffmpeg_exe_name="ffmpeg",
         python_sha256="d873f435e58d396a18858d4f52a335f1abe8cea385cb9d411ec511f958249d54",
     ),
+    # The two macOS architectures of SPEC.md section 3. The interpreter keeps the Linux
+    # layout (``bin/python3`` inside the archive), and both wheels carry a GPL FFmpeg build
+    # with ``--enable-libx264``, which backend/app/render.py needs for the gradient composite.
+    "macos-arm64": Target(
+        name="macos-arm64",
+        arch="arm64",
+        pbs_triple="aarch64-apple-darwin",
+        python_exe_name="python3",
+        ffmpeg_exe_name="ffmpeg",
+        python_sha256="e9840948169972436f80241773458cdb95923a639f652c01bdc3f1066e45f113",
+        ffmpeg_kind="wheel",
+        ffmpeg_release=IMAGEIO_VERSION,
+        ffmpeg_wheel=f"imageio_ffmpeg-{IMAGEIO_VERSION}-py3-none-macosx_12_0_arm64.whl",
+        ffmpeg_binary_prefix=MAC_FFMPEG_MEMBER_PREFIX,
+    ),
+    "macos-x64": Target(
+        name="macos-x64",
+        arch="x86_64",
+        pbs_triple="x86_64-apple-darwin",
+        python_exe_name="python3",
+        ffmpeg_exe_name="ffmpeg",
+        python_sha256="3dd4e8c5fb66e8fa9bfcf5cb79d1c199d95aa04e93f9eedcc341e9622812165f",
+        ffmpeg_kind="wheel",
+        ffmpeg_release=IMAGEIO_VERSION,
+        ffmpeg_wheel=f"imageio_ffmpeg-{IMAGEIO_VERSION}-py3-none-macosx_10_13_x86_64.whl",
+        ffmpeg_binary_prefix=MAC_FFMPEG_MEMBER_PREFIX,
+    ),
+}
+
+#: What a machine type has to be called to match a :attr:`Target.arch`.
+ARCH_NAMES = {
+    "amd64": "x86_64",
+    "x86_64": "x86_64",
+    "x64": "x86_64",
+    "arm64": "arm64",
+    "aarch64": "arm64",
 }
 
 
@@ -158,11 +214,19 @@ def host_platform() -> str:
         return "windows"
     if sys.platform.startswith("linux"):
         return "linux"
+    if sys.platform.startswith("darwin"):
+        return "macos-x64" if host_arch() == "x86_64" else "macos-arm64"
     raise FetchError(
         "unsupported_platform",
         f"'{sys.platform}' has no verified runtime source; add its coordinates here "
         "rather than reusing another platform's.",
     )
+
+
+def host_arch() -> str:
+    """This machine's architecture in the spelling :class:`Target` uses."""
+
+    return ARCH_NAMES.get(platform.machine().lower(), platform.machine().lower())
 
 
 def target_for(platform_name: str | None = None) -> Target:
@@ -176,13 +240,11 @@ def target_for(platform_name: str | None = None) -> Target:
             "unsupported_platform",
             f"'{key}' is not a supported target; choose from {', '.join(sorted(TARGETS))}.",
         ) from None
-    if platform_name is None:
-        machine = platform.machine().lower()
-        if machine not in ("amd64", "x86_64"):
-            raise FetchError(
-                "unsupported_arch",
-                f"this machine is '{machine}' but only {target.arch} runtimes are configured.",
-            )
+    if platform_name is None and host_arch() != target.arch:
+        raise FetchError(
+            "unsupported_arch",
+            f"this machine is '{host_arch()}' but {target.name} builds for {target.arch}.",
+        )
     return target
 
 
@@ -203,21 +265,50 @@ def python_archive_name(target: Target) -> str:
 
 
 def ffmpeg_asset_name(target: Target) -> str:
-    """The FFmpeg-Builds asset name of the pinned release branch."""
+    """The file the encoder arrives in: an upstream archive, or the wheel of a macOS build."""
 
+    if target.ffmpeg_kind == "wheel":
+        return target.ffmpeg_wheel
     return (
-        f"ffmpeg-{FFMPEG_BRANCH}-latest-{target.ffmpeg_slug}-gpl-{FFMPEG_SERIES}"
+        f"ffmpeg-{target.ffmpeg_release}-latest-{target.ffmpeg_slug}-gpl-{FFMPEG_SERIES}"
         f".{target.ffmpeg_extension}"
     )
 
 
 def ffmpeg_url(target: Target) -> str:
-    """The download URL of :func:`ffmpeg_asset_name`."""
+    """The download URL of :func:`ffmpeg_asset_name` for an archive encoder."""
 
     return (
         "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/"
         f"{FFMPEG_RELEASE_TAG}/{ffmpeg_asset_name(target)}"
     )
+
+
+def pypi_wheel_source(metadata: str, wheel_name: str) -> tuple[str, str]:
+    """The ``(url, sha256)`` PyPI records for one file of the pinned release.
+
+    Read per fetch rather than pinned here, like the FFmpeg-Builds checksums list: the file a
+    released version holds never changes, so this catches a re-upload or a wrong name instead
+    of trusting a copied digest.
+    """
+
+    try:
+        data = json.loads(metadata)
+    except ValueError:
+        raise FetchError(
+            "checksum_missing", f"PyPI returned no JSON for '{IMAGEIO_PACKAGE}'."
+        ) from None
+    for item in data.get("urls", []):
+        if not isinstance(item, dict) or item.get("filename") != wheel_name:
+            continue
+        url = str(item.get("url", ""))
+        digest = str((item.get("digests") or {}).get("sha256", ""))
+        if not url.startswith("https://files.pythonhosted.org/"):
+            raise FetchError("checksum_missing", f"PyPI gave no usable URL for '{wheel_name}'.")
+        if not SHA256_PATTERN.match(digest):
+            raise FetchError("checksum_missing", f"PyPI lists no SHA-256 for '{wheel_name}'.")
+        return url, digest
+    raise FetchError("checksum_missing", f"PyPI does not list '{wheel_name}'.")
 
 
 def sha256_of(path: Path) -> str:
@@ -439,6 +530,43 @@ def place(payload: Path, destination: Path) -> Path:
     return destination
 
 
+def place_wheel_binary(archive: Path, target: Target, dest: Path) -> Path:
+    """Copy the one encoder binary out of a wheel into ``resources/ffmpeg/bin``.
+
+    The wheel is not installed: its package would add a second copy of the same binary under
+    ``site-packages`` for a program nothing imports. The mode is set explicitly because a zip
+    entry's permissions are not what the backend needs -- it execs this path.
+    """
+
+    try:
+        with zipfile.ZipFile(archive) as bundle:
+            members = [
+                name
+                for name in bundle.namelist()
+                if posixpath.basename(name).startswith(target.ffmpeg_binary_prefix)
+            ]
+            for name in members:
+                assert_safe_member(name)
+            if len(members) != 1:
+                raise FetchError(
+                    "runtime_file_missing",
+                    f"'{archive.name}' holds {len(members)} files starting with "
+                    f"'{target.ffmpeg_binary_prefix}', expected exactly one.",
+                )
+            payload = bundle.read(members[0])
+    except zipfile.BadZipFile as exc:
+        raise FetchError(
+            "archive_unreadable", f"'{archive.name}' is not a valid zip archive: {exc}"
+        ) from exc
+    bin_dir = dest / "ffmpeg" / "bin"
+    shutil.rmtree(dest / "ffmpeg", ignore_errors=True)
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    exe = bin_dir / target.ffmpeg_exe_name
+    exe.write_bytes(payload)
+    exe.chmod(0o755)
+    return exe
+
+
 def run_checked(
     args: list[str],
     *,
@@ -507,6 +635,18 @@ def linux_compiler() -> str | None:
     return next((compiler for compiler in LINUX_COMPILERS if shutil.which(compiler)), None)
 
 
+def pkg_config_exists(modules: tuple[str, ...]) -> bool:
+    """Whether pkg-config is installed and finds every module a source build asks for."""
+
+    if shutil.which("pkg-config") is None:
+        return False
+    try:
+        run_checked(["pkg-config", "--exists", *modules])
+    except FetchError:
+        return False
+    return True
+
+
 def check_linux_build_tools() -> None:
     """Name the packages a Linux build machine needs before anything is compiled.
 
@@ -529,15 +669,38 @@ def check_linux_build_tools() -> None:
             f"'pkg-config' is not on PATH; install it with {LINUX_BUILD_PACKAGES} so the build "
             "can find the system Cairo and Pango.",
         )
-    try:
-        run_checked(["pkg-config", "--exists", *LINUX_PKG_CONFIG_MODULES])
-    except (FetchError, OSError):
+    if not pkg_config_exists(LINUX_PKG_CONFIG_MODULES):
         raise FetchError(
             "build_tools_missing",
             f"pkg-config cannot find {' and '.join(LINUX_PKG_CONFIG_MODULES)}. Install "
             f"{LINUX_BUILD_PACKAGES} (on Fedora: cairo-devel pango-devel pkgconf) before "
             "fetching the runtimes.",
-        ) from None
+        )
+
+
+def check_macos_build_tools() -> None:
+    """Name what a macOS build machine needs before pycairo is compiled.
+
+    PyPI has never published a macOS wheel of pycairo (all releases checked on 2026-11-30), so
+    the bundled interpreter builds it from source against Homebrew's Cairo. ``manimpango``, the
+    other package that has to be compiled on Linux, does publish macOS wheels and needs nothing.
+    """
+
+    if not _local_name().startswith("macos"):
+        return
+    if linux_compiler() is None:
+        raise FetchError(
+            "build_tools_missing",
+            f"no C compiler found. A macOS build compiles pycairo because PyPI has no macOS "
+            f"wheel of it; install the Xcode command line tools and {MAC_BUILD_PACKAGES} first.",
+        )
+    if not pkg_config_exists(("cairo",)):
+        raise FetchError(
+            "build_tools_missing",
+            f"pkg-config cannot find cairo, which pycairo is compiled against on macOS. Run "
+            f"'brew install {MAC_BUILD_PACKAGES}' and point PKG_CONFIG_PATH at "
+            "'$(brew --prefix)/lib/pkgconfig' before fetching the runtimes.",
+        )
 
 
 def install_requirements(exe: Path, requirements: Path = REQUIREMENTS_FILE) -> str:
@@ -601,6 +764,37 @@ def current_manifest(dest: Path) -> dict[str, object]:
     return data if isinstance(data, dict) else {}
 
 
+def _fetch_ffmpeg(
+    target: Target,
+    dest: Path,
+    staging: Path,
+    *,
+    cache_dir: Path,
+    opener: Opener,
+    reporter: Callable[[str], None],
+) -> tuple[Path, str, str]:
+    """Place the encoder under ``dest`` and return ``(binary, url, sha256)``.
+
+    Two upstream shapes, one result: FFmpeg-Builds sends an archive with a ``bin`` folder and
+    PyPI sends a wheel holding a single binary, which is what a macOS build has to use.
+    """
+
+    asset = ffmpeg_asset_name(target)
+    if target.ffmpeg_kind == "wheel":
+        url, sha256 = pypi_wheel_source(fetch_text(IMAGEIO_PYPI_URL, opener=opener), asset)
+        archive = fetch_archive(
+            url, asset, sha256, cache_dir=cache_dir, opener=opener, reporter=reporter
+        )
+        return place_wheel_binary(archive, target, dest), url, sha256
+    sha256 = parse_checksum(fetch_text(FFMPEG_CHECKSUMS_URL, opener=opener), asset)
+    url = ffmpeg_url(target)
+    archive = fetch_archive(
+        url, asset, sha256, cache_dir=cache_dir, opener=opener, reporter=reporter
+    )
+    unpacked = _stage(archive, staging, dest / "ffmpeg")
+    return find_executable(unpacked, target.ffmpeg_exe_name), url, sha256
+
+
 def is_complete(dest: Path, target: Target) -> bool:
     """Whether ``dest`` already holds both runtimes of exactly this fetch configuration."""
 
@@ -608,9 +802,10 @@ def is_complete(dest: Path, target: Target) -> bool:
     expected = {
         "manifest_schema": MANIFEST_SCHEMA,
         "platform": target.name,
+        "arch": target.arch,
         "pbs_tag": PBS_TAG,
         "python_version": PYTHON_VERSION,
-        "ffmpeg_release": FFMPEG_BRANCH,
+        "ffmpeg_release": target.ffmpeg_release,
         "manim_requirement": f"manim=={read_manim_pin()}",
     }
     if any(manifest.get(key) != value for key, value in expected.items()):
@@ -655,19 +850,9 @@ def fetch_all(
         )
         python_dir = _stage(python_archive, staging, dest / "python")
         python_exe = find_executable(python_dir, chosen.python_exe_name)
-        ffmpeg_sha256 = parse_checksum(
-            fetch_text(FFMPEG_CHECKSUMS_URL, opener=opener), ffmpeg_asset_name(chosen)
+        ffmpeg_exe, ffmpeg_url_used, ffmpeg_sha256 = _fetch_ffmpeg(
+            chosen, dest, staging, cache_dir=cache_dir, opener=opener, reporter=reporter
         )
-        ffmpeg_archive = fetch_archive(
-            ffmpeg_url(chosen),
-            ffmpeg_asset_name(chosen),
-            ffmpeg_sha256,
-            cache_dir=cache_dir,
-            opener=opener,
-            reporter=reporter,
-        )
-        ffmpeg_dir = _stage(ffmpeg_archive, staging, dest / "ffmpeg")
-        ffmpeg_exe = find_executable(ffmpeg_dir, chosen.ffmpeg_exe_name)
         manifest = {
             "manifest_schema": MANIFEST_SCHEMA,
             "platform": chosen.name,
@@ -677,15 +862,15 @@ def fetch_all(
             "python_url": python_url(chosen),
             "python_sha256": chosen.python_sha256,
             "python_exe": str(python_exe.relative_to(dest)),
-            "ffmpeg_release": FFMPEG_BRANCH,
+            "ffmpeg_release": chosen.ffmpeg_release,
             "ffmpeg_asset": ffmpeg_asset_name(chosen),
-            "ffmpeg_url": ffmpeg_url(chosen),
+            "ffmpeg_url": ffmpeg_url_used,
             "ffmpeg_sha256": ffmpeg_sha256,
             "ffmpeg_exe": str(ffmpeg_exe.relative_to(dest)),
             "manim_requirement": f"manim=={manim_pin}",
             "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
         }
-        if chosen.name == _local_name():
+        if _runs_here(chosen):
             _prove_runtimes(python_exe, ffmpeg_exe, manifest, manim_pin, requirements, reporter)
         else:
             manifest["verified"] = False
@@ -721,6 +906,17 @@ def _local_name() -> str:
         return ""
 
 
+def _runs_here(target: Target) -> bool:
+    """Whether this machine can execute the binaries of one target.
+
+    The macOS pair is the reason architecture is part of the answer: one platform name covers
+    arm64 and x86_64, and building pycairo for the other one through Rosetta would produce a
+    payload that cannot load it, so only this machine's own architecture is proven here.
+    """
+
+    return _local_name() == target.name and host_arch() == target.arch
+
+
 def _prove_runtimes(
     python_exe: Path,
     ffmpeg_exe: Path,
@@ -738,6 +934,7 @@ def _prove_runtimes(
     reporter(f"ffmpeg  {manifest['ffmpeg_reported']}")
     reporter(f"install {requirements.name} into the bundled Python (this takes a while)")
     check_linux_build_tools()
+    check_macos_build_tools()
     manifest["pip_summary"] = install_requirements(python_exe, requirements)
     manifest["manim_reported"] = check_manim(python_exe, manim_pin)
     check_backend_imports(python_exe)

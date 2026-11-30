@@ -339,11 +339,13 @@ def test_the_scripts_only_name_endpoints_the_backend_serves(app: Any) -> None:
         '"/api/render"',
         '"/api/jobs/"',
         '"/api/videos/"',
+        '"/api/cache/clear"',
     } == literals
     routes = {getattr(route, "path", "") for route in app.routes}
     assert "/api/options" in routes
     assert "/api/health" in routes
     assert "/api/render" in routes
+    assert "/api/cache/clear" in routes
     assert any(path.startswith("/api/jobs/") for path in routes)
     assert any(path.startswith("/api/videos/") for path in routes)
 
@@ -473,6 +475,8 @@ STATUS_KEYS = (
     "status.check_ok",
     "status.check_missing",
     "status.check_unreachable",
+    "status.cache_cleared",
+    "status.clear_failed",
 )
 
 #: A storage call may only be made where a refusal is caught, since a private window throws.
@@ -600,7 +604,9 @@ def test_cancel_retires_the_wait_instead_of_submitting_the_form(html: str) -> No
     assert "if (token !== runToken) {" in source
 
 
-@pytest.mark.parametrize("tag", ["generate", "download-hd", "cancel", "retry", "env-recheck"])
+@pytest.mark.parametrize(
+    "tag", ["generate", "download-hd", "cancel", "retry", "env-recheck", "clear-cache"]
+)
 def test_every_button_is_empty_and_named_by_a_locale_key(html: str, tag: str) -> None:
     """No copy in the markup, and no button that defaults to submitting the form."""
     button = re.search(rf'<button[^>]*id="{tag}"[^>]*>\s*</button>', html)
@@ -1483,11 +1489,13 @@ def test_the_lines_that_are_already_visible_get_said_again() -> None:
     """
     source = app_source()
     assert "lastStatusKey = key;" in source
+    assert "lastStatusParams = params ?? null;" in source
     assert "lastError = api;" in source
     hide = source.split("function hideError() {", 1)[1].split("\n}", 1)[0]
     assert "lastError = null;" in hide
     switch = source.split("async function switchLocale(requested) {", 1)[1].split("\n}", 1)[0]
-    assert "if (lastStatusKey !== null) {\n    setStatus(lastStatusKey);\n  }" in switch
+    respeak = "if (lastStatusKey !== null) {\n    setStatus(lastStatusKey, lastStatusParams);\n  }"
+    assert respeak in switch
     assert (
         "if (lastError !== null) {\n    view.errorText.textContent = errorText(lastError);\n  }"
         in switch
@@ -1679,3 +1687,103 @@ def test_the_check_card_is_a_sunken_report_and_not_another_field_group() -> None
     assert "color:" not in row, "the rows take the ink of the page, not a color of their own"
     for block in (card, missing, css.split(".check-note {", 1)[1].split("}", 1)[0]):
         assert "box-shadow" not in block
+
+
+# ---------------------------------------------------------------- the storage card (6.5)
+
+
+def test_the_storage_card_holds_one_action_under_its_own_heading(html: str) -> None:
+    """ROADMAP 6.5 asks the interface to state what it keeps and offer one way to stop keeping it.
+
+    One heading, one sentence, one button: the card is a statement about this machine, not a second
+    form, so it stays closed until the app is up the way the self-check above it does."""
+    card = re.search(r'<section[^>]*id="storage"[^>]*>', html, flags=re.S)
+    assert card is not None, "storage"
+    markup = card.group(0)
+    assert "hidden" in markup, "the card opens when the app does, not before"
+    assert 'class="storage"' in markup
+    assert 'aria-labelledby="storage-heading"' in markup
+    heading = re.search(r'<h3[^>]*id="storage-heading"[^>]*>', html, flags=re.S)
+    assert heading is not None
+    assert 'data-i18n="storage.heading"' in heading.group(0)
+    explainer = re.search(r'<p[^>]*class="storage-explainer"[^>]*>', html, flags=re.S)
+    assert explainer is not None
+    assert 'data-i18n="storage.explainer"' in explainer.group(0)
+    body = html[card.end() : html.index("</section>", card.end())]
+    assert body.count("<button") == 1, "the card offers one action, not a settings panel"
+
+
+def test_the_clear_action_reports_the_number_it_was_given() -> None:
+    """The count the user reads is the backend's, not a list the page counted for itself, and the
+    player releases the file being deleted instead of stalling on it."""
+    source = app_source()
+    clear = source.split("async function clearCache() {", 1)[1].split("\n}", 1)[0]
+    assert 'requestJson(ENDPOINTS.clearCache, { method: "POST" })' in clear
+    assert 'setStatus("status.cache_cleared", { count: number(answer.removed) })' in clear
+    assert "resetOutput();" in clear
+    assert "view.clearButton.disabled = true;" in clear.split("try {", 1)[0]
+    assert "view.clearButton.disabled = false;" in clear.split("} finally {", 1)[1]
+    reset = source.split("function resetOutput() {", 1)[1].split("\n}", 1)[0]
+    assert 'view.player.removeAttribute("src");' in reset
+    assert "view.player.load();" in reset
+    assert "paintPreview();" in reset
+
+
+def test_a_failed_clear_says_which_action_failed() -> None:
+    """The callout already carries the code's own sentence; the line above it must not claim a
+    render failed when the user pressed a clear. The render paths keep the sentence they had."""
+    source = app_source()
+    clear = source.split("async function clearCache() {", 1)[1].split("\n}", 1)[0]
+    call = clear.split("showError(", 1)[1].split(");", 1)[0]
+    assert 'failure.api ?? { code: "unexpected", params: {} },' in call
+    assert '"status.clear_failed"' in call
+    assert 'function showError(api, action = null, failedStatus = "status.failed") {' in source
+    assert "setStatus(failedStatus);" in source
+
+
+def test_the_storage_card_is_reached_from_the_page_and_wired_at_boot(html: str) -> None:
+    """No inline handler (AGENTS.md section 4), and the card appears with the form it sits under."""
+    source = app_source()
+    assert 'view.clearButton.addEventListener("click", clearCache);' in source
+    assert 'clearButton: "clear-cache"' in source
+    assert "view.storage.hidden = false;" in source
+    shown = source.index("view.settings.hidden = false;") < source.index(
+        "view.storage.hidden = false;"
+    )
+    assert shown, "the card opens with the form it sits under"
+    assert 'id="storage"' in html
+    assert "onclick" not in html
+
+
+def test_the_storage_card_is_a_sunken_report_that_wears_no_accent() -> None:
+    """The same shape as the self-check above it, because it is the same kind of statement: one
+    rule, the canvas surface, the neutral ramp for its button. Generate stays the only filled
+    control on the screen, and nothing in the card is red: it reports a choice, not a failure."""
+    css = style_source()
+    card = css.split(".storage {", 1)[1].split("}", 1)[0]
+    assert "var(--canvas)" in card
+    assert "border: 1px solid var(--line)" in card
+    assert "var(--accent)" not in card
+    assert "var(--danger)" not in card
+    button = css.split(".storage button {", 1)[1].split("}", 1)[0]
+    assert "var(--accent)" not in button
+    assert "background: var(--panel)" in button
+    for block in (card, css.split(".storage h3 {", 1)[1].split("}", 1)[0], button):
+        assert "box-shadow" not in block
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "storage.heading",
+        "storage.explainer",
+        "action.clear_cache",
+        "status.cache_cleared",
+        "status.clear_failed",
+    ],
+)
+def test_the_saved_video_copy_is_actually_indonesian(
+    key: str, locales: dict[str, dict[str, str]]
+) -> None:
+    """The ROADMAP 3.5 guard again, applied to the strings task 6.5 adds."""
+    assert locales["id"][key] != locales["en"][key], key

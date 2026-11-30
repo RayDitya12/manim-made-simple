@@ -1,7 +1,7 @@
 /**
  * The interface: options in, controls built, presets applied, render requested, video played or
- * saved, and the language chosen and switched (ROADMAP tasks 3.1 to 3.5 and 4.3, SPEC.md
- * section 8).
+ * saved, saved videos cleared, and the language chosen and switched (ROADMAP tasks 3.1 to 3.5,
+ * 4.3 and 6.5, SPEC.md section 8).
  *
  * Four rules shape this file:
  *
@@ -38,6 +38,7 @@ const ENDPOINTS = {
   render: "/api/render",
   job: "/api/jobs/",
   video: "/api/videos/",
+  clearCache: "/api/cache/clear",
 };
 
 /** The quality `Download HD` asks for whatever the Quality dropdown shows (SPEC.md section 8). */
@@ -179,6 +180,8 @@ const ELEMENT_IDS = {
   checkList: "env-check-list",
   checkNote: "env-check-note",
   checkButton: "env-recheck",
+  storage: "storage",
+  clearButton: "clear-cache",
 };
 
 let options = null;
@@ -201,10 +204,12 @@ let runToken = 0;
  *  what the error complained about and press it without a second step (SPEC.md section 8). */
 let lastAction = null;
 
-/** The last sentence the status line showed, and the last error object the callout showed. A
- *  language switch re-says both in the new locale, so the line under a running render never
- *  goes silent or keeps an English sentence after the user asks for Indonesian. */
+/** The last sentence the status line showed, with the numbers it was said with, and the last
+ *  error object the callout showed. A language switch re-says both in the new locale, so the line
+ *  under a running render never goes silent or keeps an English sentence after the user asks for
+ *  Indonesian. */
 let lastStatusKey = null;
+let lastStatusParams = null;
 let lastError = null;
 
 /** The `GET /api/health` body: which interpreter, which Manim and which FFmpeg this backend
@@ -743,6 +748,31 @@ function recheckEnvironment() {
   });
 }
 
+/**
+ * Forget the videos this app saved (SPEC.md section 6, ROADMAP 6.5). Nothing else moves: the
+ * settings are in local storage, the render logs stay beside the videos, and asking for the same
+ * text again only takes longer. The player is closed first, because its file is the one being
+ * deleted and a clip left on screen would run out of buffer with no sentence to say why. The
+ * button is held down while the request is in flight, the way the self-check holds its own, and
+ * nothing is offered as a retry: pressing it again is the retry, and the callout says so.
+ */
+async function clearCache() {
+  view.clearButton.disabled = true;
+  try {
+    const answer = await requestJson(ENDPOINTS.clearCache, { method: "POST" });
+    resetOutput();
+    setStatus("status.cache_cleared", { count: number(answer.removed) });
+  } catch (failure) {
+    showError(
+      failure.api ?? { code: "unexpected", params: {} },
+      null,
+      "status.clear_failed",
+    );
+  } finally {
+    view.clearButton.disabled = false;
+  }
+}
+
 /** The values every control holds right now, in the shape :func:`applyFormValues` writes back.
  *  The background object is split into its controls, so a language switch keeps the choice
  *  of transparent (ROADMAP 4.1), the gradient pair (ROADMAP 4.2), the values a preset put
@@ -796,7 +826,7 @@ async function switchLocale(requested) {
   // A failed render shows both lines at once, so each is re-said from what it remembers instead
   // of the error hiding the status behind an else.
   if (lastStatusKey !== null) {
-    setStatus(lastStatusKey);
+    setStatus(lastStatusKey, lastStatusParams);
   }
   if (lastError !== null) {
     view.errorText.textContent = errorText(lastError);
@@ -1046,11 +1076,13 @@ function restoreSettings() {
   refreshPresetSelection();
 }
 
-/** Show one status sentence by its locale key, and remember the key: the line is translated
- *  again when the language changes, so a render in flight keeps speaking the new locale. */
-function setStatus(key) {
+/** Show one status sentence by its locale key, and remember the key with the numbers it was
+ *  filled with: the line is translated again when the language changes, so a sentence about a
+ *  count keeps its count in either language (SPEC.md section 8). */
+function setStatus(key, params) {
   lastStatusKey = key;
-  view.status.textContent = t(key);
+  lastStatusParams = params ?? null;
+  view.status.textContent = t(key, params);
 }
 
 /**
@@ -1062,6 +1094,9 @@ function setStatus(key) {
 function setBusy(busy) {
   view.generate.disabled = busy;
   view.download.disabled = busy;
+  // A line that counts files speaks for the clear action alone. Once a render owns the status
+  // line again its own sentences replace it, so a language switch must not revive the count.
+  lastStatusParams = null;
   view.cancel.hidden = !busy;
   view.busy.hidden = !busy;
   const next = busy ? view.cancel : view.generate;
@@ -1092,10 +1127,12 @@ function statusKey(action, jobStatus) {
 /**
  * Show the sentence for one SPEC.md section 6 error object. `action` names the button `Try
  * again` presses; an error nothing can retry, such as a backend that never answered at
- * start-up, hides that button rather than promising a retry it cannot make.
+ * start-up, hides that button rather than promising a retry it cannot make. `statusKey` is the
+ * line above the callout: an error that is not a render's says which action failed rather than
+ * borrowing the render sentence.
  */
-function showError(api, action = null) {
-  setStatus("status.failed");
+function showError(api, action = null, failedStatus = "status.failed") {
+  setStatus(failedStatus);
   lastError = api;
   view.errorText.textContent = errorText(api);
   lastAction = action;
@@ -1140,6 +1177,16 @@ function videoSource(url) {
   return typeof url === "string" && url.startsWith(ENDPOINTS.video)
     ? url
     : null;
+}
+
+/** Put the output pane back the way it was before a render: the player releases the file it was
+ *  given, and the slate is painted from the form again (ROADMAP 6.5, once the cache is cleared). */
+function resetOutput() {
+  view.player.removeAttribute("src");
+  view.player.load();
+  view.player.hidden = true;
+  view.frame.hidden = false;
+  paintPreview();
 }
 
 async function showVideo(url) {
@@ -1293,6 +1340,7 @@ async function boot() {
   sizePlayer();
   setStatus("status.ready");
   view.settings.hidden = false;
+  view.storage.hidden = false;
 
   // After the form is on screen, and not awaited: which programs this machine has is a report the
   // user reads when they want it, never a gate between them and the first field (ROADMAP 6.4).
@@ -1308,6 +1356,7 @@ async function boot() {
   view.cancel.addEventListener("click", cancelRender);
   view.retry.addEventListener("click", () => requestRender(lastAction));
   view.checkButton.addEventListener("click", recheckEnvironment);
+  view.clearButton.addEventListener("click", clearCache);
 }
 
 boot();

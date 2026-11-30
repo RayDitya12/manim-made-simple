@@ -273,9 +273,14 @@ jobs:
           } > notes.md
           cat notes.md
 
+      # This job has no checkout on purpose: the files it publishes are the artifacts, not the
+      # sources. `gh` has to be told which repository that means, because without a local `.git`
+      # it asks git and dies on "failed to run git: fatal: not a git repository" -- which is what
+      # the first run of this workflow did, after four green build jobs.
       - name: Create the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           APP_NAME: ${{ needs.version.outputs.name }}
           VERSION: ${{ needs.version.outputs.version }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}

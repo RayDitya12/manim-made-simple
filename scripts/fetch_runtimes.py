@@ -520,7 +520,7 @@ def check_linux_build_tools() -> None:
     if linux_compiler() is None:
         raise FetchError(
             "build_tools_missing",
-            f"no C compiler found. A Linux build compiles {', '.join(SOURCE_ONLY_ON_LINUX)} "
+            f"no C compiler found. A Linux build compiles {' and '.join(SOURCE_ONLY_ON_LINUX)} "
             f"because neither publishes a Linux wheel; install {LINUX_BUILD_PACKAGES} first.",
         )
     if shutil.which("pkg-config") is None:

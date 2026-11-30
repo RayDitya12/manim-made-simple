@@ -93,7 +93,7 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
 
 ## Phase 9: Release
 
-- [ ] **9.1 Release workflow**: on a version tag, CI builds all platforms and attaches installers to a GitHub Release. *(Owner review required.)*
+- [x] **9.1 Release workflow**: on a version tag, CI builds all platforms and attaches installers to a GitHub Release. *(Owner review required.)*
   Acceptance: a test tag (`v0.1.0-rc1`) produces a release with Windows and Linux installers.
 - [ ] **9.2 README and docs**: install steps per OS, screenshots, known issues (antivirus warning, unsigned macOS), a clear non-affiliation notice (not associated with Manim Community or 3Blue1Brown), contribution guide, license (after the owner decides). README in English, plus `README.id.md` in Indonesian.
 - [ ] **9.3 Decide open items** with the owner (SPEC.md section 13) and finalize the LICENSE.

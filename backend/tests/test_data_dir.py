@@ -85,6 +85,42 @@ def test_ensure_video_dir_creates_it(monkeypatch: pytest.MonkeyPatch, tmp_path: 
     assert data_dir.ensure_video_dir() == created
 
 
+def test_the_cache_never_lands_next_to_the_program(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The ROADMAP 6.5 acceptance rule: a launch from the install folder still writes to the
+    user's own data folder, and leaves the install folder untouched."""
+    program = tmp_path / "Program Files" / "manim-made-simple"
+    program.mkdir(parents=True)
+    monkeypatch.chdir(program)
+    monkeypatch.setenv(data_dir.DATA_DIR_ENV_VAR, str(tmp_path / "electron-user-data"))
+
+    video = data_dir.ensure_video_dir()
+
+    assert video == (tmp_path / "electron-user-data" / "videos").resolve()
+    assert list(program.iterdir()) == [], "the install folder must stay read-only-clean"
+
+
+def test_the_fallback_is_outside_the_launch_folder(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """With no variable at all, the OS home convention still keeps videos off the program."""
+    program = tmp_path / "AppImage-mount" / "manim-made-simple"
+    program.mkdir(parents=True)
+    monkeypatch.chdir(program)
+    monkeypatch.delenv(data_dir.DATA_DIR_ENV_VAR, raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "AppData"))
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
+
+    video = data_dir.ensure_video_dir()
+
+    assert video.is_absolute()
+    assert not video.is_relative_to(program.resolve()), f"{video} sits in the install folder"
+    assert list(program.iterdir()) == []
+
+
 def test_describe_reports_where_the_cache_is_and_why(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

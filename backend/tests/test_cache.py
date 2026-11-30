@@ -384,3 +384,116 @@ def test_cleanup_removes_every_stale_video(tmp_path) -> None:
     removed = cache.cleanup_stale_videos(tmp_path, now=now)
     assert len(removed) == 4
     assert not any((tmp_path / f"{key}-preview.mp4").exists() for key in keys)
+
+
+# ------------------------------------------------------ the clear-cache action (6.5)
+
+# The two functions share the file-name filter on purpose: the action clears exactly the
+# files the lookup would serve back, which is why the neighbour tests below repeat.
+
+
+def test_clear_videos_removes_every_cached_video(tmp_path) -> None:
+    """SPEC.md section 6: after the action, the folder holds no render of any quality."""
+    preview = tmp_path / f"{key_for()}-preview.mp4"
+    hd = tmp_path / f"{key_for(quality='hd')}-hd.mp4"
+    webm = tmp_path / f"{key_for(background={'type': 'transparent'})}-preview.webm"
+    for path in (preview, hd, webm):
+        path.write_bytes(b"video")
+
+    removed = cache.clear_videos(tmp_path)
+
+    assert sorted(path.name for path in removed) == sorted(
+        path.name for path in (preview, hd, webm)
+    )
+    assert not any(path.exists() for path in (preview, hd, webm))
+
+
+def test_clear_videos_removes_a_zero_byte_leftover(tmp_path) -> None:
+    """A killed render leaves an empty file the lookup refuses; the action still clears it."""
+    leftover = tmp_path / f"{key_for()}-hd.mp4"
+    leftover.touch()
+    assert cache.clear_videos(tmp_path) == [leftover]
+    assert not leftover.exists()
+
+
+def test_clear_videos_leaves_logs_and_neighbours(tmp_path) -> None:
+    """Age is not the filter and a video-shaped name is not enough: only cache files go.
+
+    The two real videos differ by age alone, and both are removed: this is the action the user
+    asked for, not the seven-day sweep. Everything else in the folder is not a cached video.
+    """
+    old = 1_700_000_000.0 - 400 * 24 * 3600
+    log_file = tmp_path / "logs" / "render.log"
+    log_file.parent.mkdir()
+    log_file.write_text("log", encoding="utf-8")
+    os.utime(log_file, (old, old))
+    folder = tmp_path / f"{key_for(text='A folder')}-preview.mp4"
+    folder.mkdir()
+    neighbours = [
+        tmp_path / "clear-me-not.txt",
+        tmp_path / "not-a-key.mp4",
+        tmp_path / f"{key_for().upper()}-preview.mp4",
+        tmp_path / f"{key_for()}-preview.mp4.bak",
+        tmp_path / f"{key_for()}-preview.mov",
+    ]
+    for path in neighbours:
+        path.write_bytes(b"x")
+    videos = [tmp_path / f"{key_for(text=f'Line {index}')}-preview.mp4" for index in range(2)]
+    videos[0].write_bytes(b"video")
+    videos[1].write_bytes(b"video")
+    os.utime(videos[1], (old, old))
+
+    removed = cache.clear_videos(tmp_path)
+
+    assert sorted(removed) == sorted(videos)
+    assert not any(path.exists() for path in videos)
+    assert log_file.is_file()
+    assert folder.is_dir()
+    assert all(path.exists() for path in neighbours)
+
+
+def test_clear_videos_answers_nothing_for_a_folder_that_is_not_there(tmp_path) -> None:
+    assert cache.clear_videos(tmp_path / "never-created") == []
+
+
+def test_clear_videos_keeps_a_file_it_cannot_delete(tmp_path, monkeypatch) -> None:
+    """A clip still open in the player is a reason to log, not to fail the whole action."""
+    stuck = tmp_path / f"{key_for()}-preview.mp4"
+    stuck.write_bytes(b"video")
+    free = tmp_path / f"{key_for(quality='hd')}-hd.mp4"
+    free.write_bytes(b"video")
+    real_unlink = Path.unlink
+
+    def refuse(self: Path, *args: object, **kwargs: object) -> None:
+        if self == stuck:
+            raise PermissionError("in use by the player")
+        real_unlink(self)
+
+    monkeypatch.setattr(Path, "unlink", refuse)
+    try:
+        assert cache.clear_videos(tmp_path) == [free]
+    finally:
+        monkeypatch.setattr(Path, "unlink", real_unlink)
+    assert stuck.is_file()
+
+
+def test_clear_videos_reports_a_folder_it_cannot_read(tmp_path, monkeypatch) -> None:
+    """Unlike startup cleanup, this one has a user waiting, so it answers with a code."""
+
+    def refuse(self: Path, *args: object, **kwargs: object) -> None:
+        raise PermissionError("locked by another program")
+
+    monkeypatch.setattr(Path, "iterdir", refuse)
+    with pytest.raises(cache.CacheError) as excinfo:
+        cache.clear_videos(tmp_path)
+    assert excinfo.value.code == "cache_clear_failed"
+
+
+def test_startup_cleanup_survives_a_folder_it_cannot_read(tmp_path, monkeypatch) -> None:
+    """The same unreadable folder must never stop the app from starting."""
+
+    def refuse(self: Path, *args: object, **kwargs: object) -> None:
+        raise PermissionError("locked by another program")
+
+    monkeypatch.setattr(Path, "iterdir", refuse)
+    assert cache.cleanup_stale_videos(tmp_path) == []

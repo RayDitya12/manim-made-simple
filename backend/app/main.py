@@ -23,6 +23,11 @@ Endpoints so far:
     Streams one file out of the render cache (ROADMAP 2.4). The name has to be one this app
     produced, and ``?download=1`` asks for it as an attachment instead of inline.
 
+``POST /api/cache/clear``
+    Deletes the cached videos from the data directory and answers how many went (ROADMAP 6.5).
+    SPEC.md section 6 asks for this action; the render logs stay, so a failed render is still
+    explainable after the cache is cleared.
+
 The ``/api`` routes above are the whole API. Alongside them the app also serves the
 interface itself (ROADMAP 3.1, :mod:`backend.app.webui`), so stage one of SPEC.md section 4
 is a single command and one browser tab.
@@ -327,6 +332,23 @@ def create_app(job_queue: jobs.JobQueue | None = None) -> FastAPI:
             )
         except (videos.VideoError, cache.CacheError) as exc:
             return _error_response(videos.ERROR_STATUS.get(exc.code, 500), exc.code, exc.message)
+
+    @app.post("/api/cache/clear")
+    def clear_cache() -> JSONResponse:
+        """Delete the cached videos and answer how many went (SPEC.md section 6).
+
+        :func:`backend.app.cache.clear_videos` only takes names the cache itself wrote, so the
+        render logs beside them survive and nothing outside the output directory is reachable:
+        this route reads no request body and no path. A job already finished keeps its status,
+        and its ``video_url`` then answers ``video_not_found`` until the same settings are
+        rendered again.
+        """
+        try:
+            removed = cache.clear_videos(render_queue.output_dir)
+        except cache.CacheError as exc:
+            return _error_response(500, exc.code, exc.message, exc.params)
+        logger.info("cleared %d cached video(s)", len(removed))
+        return JSONResponse(status_code=200, content={"removed": len(removed)})
 
     @app.api_route("/api/videos/{requested_path:path}", methods=["GET", "HEAD"])
     def video_name_with_slashes(requested_path: str) -> JSONResponse:

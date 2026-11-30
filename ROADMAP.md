@@ -76,7 +76,7 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
   Acceptance: on a clean folder, the script produces `resources/python` and `resources/ffmpeg`; `resources/python -m manim --version` works; nothing is committed to git.
 - [x] **6.4 Packaged Windows installer** with electron-builder (NSIS). Backend uses only the bundled Python and FFmpeg via env vars, never PATH. Startup self-check screen reports a missing component clearly.
   Acceptance: installed on a machine or VM **without** Python or FFmpeg, launch, render a sample, play, uninstall cleanly. Record the installer size.
-- [ ] **6.5 Data directory**: `MTS_DATA_DIR` set to Electron's `userData`; "Clear cache" action works.
+- [x] **6.5 Data directory**: `MTS_DATA_DIR` set to Electron's `userData`; "Clear cache" action works.
   Acceptance: videos appear in `userData`, never next to the executable.
 
 ## Phase 7: Linux

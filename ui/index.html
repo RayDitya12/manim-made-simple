@@ -106,6 +106,26 @@
             ></progress>
           </div>
         </form>
+
+        <!-- ROADMAP 6.5: the videos this app keeps on this computer, and the way to stop
+             keeping them. The card opens with the form, because a clear is only worth
+             offering once the backend that owns that folder is answering. -->
+        <section
+          class="storage"
+          id="storage"
+          aria-labelledby="storage-heading"
+          hidden
+        >
+          <h3 id="storage-heading" data-i18n="storage.heading"></h3>
+          <p class="storage-explainer" data-i18n="storage.explainer"></p>
+          <button
+            id="clear-cache"
+            class="secondary"
+            type="button"
+            data-i18n="action.clear_cache"
+            data-i18n-title="action.clear_cache_title"
+          ></button>
+        </section>
       </section>
 
       <section class="pane pane--output" aria-labelledby="output-heading">

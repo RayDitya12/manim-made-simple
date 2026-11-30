@@ -105,8 +105,21 @@ Rendered videos are cached in the per-user data directory and reused when the
 parameters match. `MTS_DATA_DIR` says where; without it the OS default is used
 (`%LOCALAPPDATA%\manim-made-simple` on Windows,
 `~/.local/share/manim-made-simple` on Linux,
-`~/Library/Application Support/manim-made-simple` on macOS). Electron sets it to
-its `userData` folder in Phase 6.
+`~/Library/Application Support/manim-made-simple` on macOS). The desktop app sets it to
+its own `userData` folder, so videos never land next to the installed program.
+
+Two things empty that folder. On startup the app deletes cached videos older than
+seven days, and the interface has a **Clear saved videos** button that deletes the rest:
+
+```bash
+curl -s -X POST http://127.0.0.1:8000/api/cache/clear
+# {"removed":2}
+```
+
+Only files this app named are removed: the render logs in `videos/logs/` and everything
+else in the folder stay, and a clip another program still holds is skipped. The settings
+the interface remembers live in the browser's own storage, not in that folder, so a clear
+never empties the form.
 
 ### Bundled runtimes
 

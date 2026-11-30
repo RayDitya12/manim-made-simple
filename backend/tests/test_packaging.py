@@ -223,6 +223,13 @@ def test_the_packaged_backend_is_started_from_its_payload_folder(
     assert "cwd: runtime.backendRoot" in main_source
     assert "...runtime.env" in main_source
     assert "MTS_PORT" in main_source
-    assert "MTS_DATA_DIR" in main_source
+    assert 'MTS_DATA_DIR: app.getPath("userData"),' in main_source
+    assert main_source.count("MTS_DATA_DIR:") == 1, "a second assignment could override the first"
     assert "isPackaged: app.isPackaged" in main_source
     assert _extra_resources(config)["backend"]["to"] == "backend"
+
+
+def test_the_data_directory_is_never_derived_from_the_install_folder(main_source: str) -> None:
+    """The other half of the ROADMAP 6.5 acceptance rule, read off the shell that sets it."""
+    for launch_location in ("process.cwd()", "app.getAppPath()", 'app.getPath("app")'):
+        assert f"MTS_DATA_DIR: {launch_location}" not in main_source

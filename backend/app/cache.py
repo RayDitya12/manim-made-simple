@@ -1,4 +1,4 @@
-"""Render cache: key, file name, lookup, and expiry (ROADMAP task 2.2).
+"""Render cache: key, file name, lookup, expiry, and clearing (ROADMAP tasks 2.2 and 6.5).
 
 SPEC.md section 6 fixes the rule: the cache key is the SHA-256 of the canonical JSON
 of the *validated* parameters, the app version, the Manim version, and the template
@@ -214,6 +214,59 @@ def find_cached(
     return path if is_cached(path) else None
 
 
+def _video_files(output_dir: Path) -> list[Path]:
+    """The cache video files in one directory, in name order.
+
+    Only a name matching :data:`VIDEO_NAME_PATTERN` is one, so render logs and whatever else
+    shares the folder stay out of the list a caller is about to delete from.
+
+    Raises :class:`CacheError` when the directory exists but cannot be listed. A caller that
+    is about to report the cache as cleared has to know the list was unread rather than empty;
+    :func:`cleanup_stale_videos` decides for itself what to do about that, because startup
+    cleanup never refuses to start (SPEC.md section 6).
+    """
+    directory = Path(output_dir)
+    try:
+        entries = sorted(directory.iterdir())
+    except OSError as exc:
+        raise CacheError(
+            "cache_clear_failed", "the folder holding the rendered videos could not be read."
+        ) from exc
+    return [path for path in entries if path.is_file() and VIDEO_NAME_PATTERN.fullmatch(path.name)]
+
+
+def _unlink(path: Path) -> bool:
+    """Remove one cache file, answering whether it really went.
+
+    A file the player still holds open is logged and skipped: it is a cache entry, not
+    something the user made, and a render refused over it would be worse than one left behind.
+    """
+    try:
+        path.unlink()
+        return True
+    except OSError as exc:
+        logger.warning("could not remove the cache file %s: %s", path.name, exc)
+        return False
+
+
+def clear_videos(output_dir: Path) -> list[Path]:
+    """Delete every cached video and return the paths that were removed (ROADMAP task 6.5).
+
+    This is the "Clear cache" action of SPEC.md section 6. It clears the videos, not the data
+    directory: the render logs of :func:`~backend.app.render._write_failure_log` stay, so a
+    render that failed before is still explainable afterwards, and the settings the interface
+    remembers live in the browser rather than here. A missing folder is an empty cache rather
+    than an error; a folder that cannot be read is ``cache_clear_failed``.
+    """
+    directory = Path(output_dir)
+    if not directory.is_dir():
+        return []
+    removed = [path for path in _video_files(directory) if _unlink(path)]
+    if removed:
+        logger.info("cleared %d cache file(s) from %s", len(removed), directory)
+    return removed
+
+
 def cleanup_stale_videos(
     output_dir: Path,
     *,
@@ -224,17 +277,20 @@ def cleanup_stale_videos(
 
     Runs on startup (SPEC.md section 6). Only names matching :data:`VIDEO_NAME_PATTERN`
     are considered, so render logs and anything else in the directory are left alone. A
-    file that cannot be removed is logged and skipped: a stale cache entry is not a
-    reason to refuse to start.
+    file that cannot be removed, and a folder that cannot be listed, are logged and
+    treated as nothing to do: a stale cache entry is not a reason to refuse to start.
     """
     directory = Path(output_dir)
     if not directory.is_dir():
         return []
+    try:
+        candidates = _video_files(directory)
+    except CacheError as exc:
+        logger.warning("%s: %s", exc.code, exc.message)
+        return []
     reference = time.time() if now is None else now
     removed: list[Path] = []
-    for path in sorted(directory.iterdir()):
-        if not path.is_file() or not VIDEO_NAME_PATTERN.fullmatch(path.name):
-            continue
+    for path in candidates:
         try:
             age = reference - path.stat().st_mtime
         except OSError as exc:
@@ -242,12 +298,8 @@ def cleanup_stale_videos(
             continue
         if age <= max_age_seconds:
             continue
-        try:
-            path.unlink()
-        except OSError as exc:
-            logger.warning("could not remove the stale cache file %s: %s", path.name, exc)
-            continue
-        removed.append(path)
+        if _unlink(path):
+            removed.append(path)
     if removed:
         logger.info("removed %d stale cache file(s) from %s", len(removed), directory)
     return removed
@@ -263,6 +315,7 @@ __all__ = [
     "cache_key",
     "canonical_json",
     "cleanup_stale_videos",
+    "clear_videos",
     "find_cached",
     "installed_manim_version",
     "is_cached",

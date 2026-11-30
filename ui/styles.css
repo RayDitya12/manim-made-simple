@@ -504,6 +504,43 @@ button:disabled {
   background: var(--raise);
 }
 
+/* The saved-video card (ROADMAP 6.5). It reports what the app keeps on this machine and offers
+   one way to stop keeping it, so it takes the same sunken shape as the self-check above it: one
+   rule, the canvas surface, no accent. Generate stays the only filled button on the screen, and
+   the clear action lives in the neutral ramp beside it. */
+.storage {
+  display: grid;
+  gap: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  padding: 1rem;
+}
+
+.storage h3 {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.storage-explainer {
+  margin: 0;
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+}
+
+.storage button {
+  justify-self: start;
+  min-block-size: 2rem;
+  padding: 0.25rem 0.75rem;
+  background: var(--panel);
+  font-size: 0.875rem;
+}
+
+.storage button:hover {
+  background: var(--raise);
+}
+
 /* The output pane holds the video's own frame. `app.js` writes the three custom properties
    below: the two colours the user asked their video to have, and the aspect ratio of the
    quality preset that is selected. They are the real values, not a stand-in. */

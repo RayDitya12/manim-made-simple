@@ -639,6 +639,85 @@ def test_the_app_exposes_its_queue_on_app_state(app: Any) -> None:
     assert app.state.jobs.output_dir.parts[-1] == data_dir.VIDEO_DIR_NAME
 
 
+# ------------------------------------------------------- the clear-cache endpoint (6.5)
+
+
+def test_the_clear_endpoint_removes_what_was_rendered(app: Any, tmp_path: Path) -> None:
+    """SPEC.md section 6: the action answers with the number of files it deleted."""
+    _, _, poll = submit_and_wait(app, {"text": "Clear me"})
+    assert poll["status"] == jobs.DONE
+    stored = tmp_path / "videos" / poll["video_url"].rsplit("/", 1)[-1]
+    assert stored.is_file()
+
+    status, body = asgi_request(app, "POST", "/api/cache/clear")
+
+    assert status == 200
+    assert body == {"removed": 1}
+    assert not stored.exists()
+
+
+def test_the_clear_endpoint_answers_zero_when_nothing_is_cached(app: Any) -> None:
+    """An empty cache is a success, not an error, and a second press stays a success."""
+    first, body = asgi_request(app, "POST", "/api/cache/clear")
+    assert first == 200
+    assert body == {"removed": 0}
+    assert asgi_request(app, "POST", "/api/cache/clear") == (200, {"removed": 0})
+
+
+def test_the_clear_endpoint_leaves_the_logs_and_settings(app: Any, tmp_path: Path) -> None:
+    """The action deletes videos only: a year-old render log and the cache file next to it stay."""
+    _, submit = asgi_request(app, "POST", "/api/render", {"text": "Logs stay"})
+    wait_for(app.state.jobs, submit["job_id"])
+    log_file = tmp_path / "videos" / "logs" / "render.log"
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    log_file.write_text("old log", encoding="utf-8")
+    long_ago = time.time() - 400 * 24 * 3600
+    os.utime(log_file, (long_ago, long_ago))
+    unrelated = tmp_path / "videos" / "notes.txt"
+    unrelated.write_text("keep", encoding="utf-8")
+
+    status, body = asgi_request(app, "POST", "/api/cache/clear")
+
+    assert status == 200
+    assert body == {"removed": 1}
+    assert log_file.is_file()
+    assert unrelated.is_file()
+
+
+def test_a_cleared_video_is_reported_missing_rather_than_served_stale(app: Any) -> None:
+    """A job that finished before the clear must not keep pointing the player at nothing."""
+    _, _, poll = submit_and_wait(app, {"text": "Then clear"})
+    asgi_request(app, "POST", "/api/cache/clear")
+    status, payload = asgi_request(app, "GET", poll["video_url"])
+    assert status == 404
+    assert payload["error"]["code"] == "video_not_found"
+
+
+def test_the_clear_endpoint_is_post_only(app: Any) -> None:
+    """It changes the machine, so it is not a read: the UI posts and a GET is refused."""
+    status, _ = asgi_request(app, "GET", "/api/cache/clear")
+    assert status == 405
+
+
+def test_the_clear_endpoint_reports_a_folder_it_cannot_read(
+    app: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When the folder will not list, the answer is not zero removed: nothing is known, and the
+    user who pressed the button is told so with the code the interface translates."""
+
+    def refuse(output_dir: Path) -> list[Path]:
+        raise cache.CacheError(
+            "cache_clear_failed",
+            "the folder holding the rendered videos could not be read.",
+        )
+
+    monkeypatch.setattr(cache, "clear_videos", refuse)
+    status, payload = asgi_request(app, "POST", "/api/cache/clear")
+    assert status == 500
+    assert payload["error"]["code"] == "cache_clear_failed"
+    assert payload["error"]["message"]
+
+
 # ------------------------------------------------------ one real render, end to end
 
 

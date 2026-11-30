@@ -1,4 +1,4 @@
-"""Tests for the packaged Windows build (ROADMAP task 6.4, part 3).
+"""Tests for the packaged installers (ROADMAP tasks 6.4 and 7.1).
 
 The installer cannot be produced or installed inside CI, so what these tests pin is the
 contract between the three files that have to agree about the install folder:
@@ -11,6 +11,7 @@ which is why each pair is checked here rather than by hand.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -19,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from scripts import check_env
+from scripts import check_env, fetch_runtimes
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DESKTOP = REPO_ROOT / "desktop"
@@ -41,9 +42,27 @@ def main_source() -> str:
     return (DESKTOP / "main.js").read_text(encoding="utf-8")
 
 
-def _extra_resources(config: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The payload map: where each piece lands inside the install's ``resources`` folder."""
-    return {entry["to"]: entry for entry in config["extraResources"] if "to" in entry}
+#: The two platforms of SPEC.md section 3 that this repository builds installers for.
+PLATFORM_KEYS = ("win", "linux")
+
+
+def _extra_resources(config: dict[str, Any], platform: str | None = None) -> dict[str, Any]:
+    """The payload map of one platform: what lands where inside the install's ``resources``.
+
+    The platform block does not replace the shared list -- electron-builder reads the root
+    entries and then appends the platform's own (``addPatterns(config[name])`` followed by
+    ``addPatterns(customBuildOptions[name])`` in app-builder-lib's ``getFileMatchers``), so a
+    build's payload is the two lists together.
+    """
+    entries = list(config["extraResources"])
+    if platform is not None:
+        entries += list(config[platform].get("extraResources", []))
+    return {entry["to"]: entry for entry in entries if "to" in entry}
+
+
+def _platform() -> str:
+    """The config key of the machine running the tests."""
+    return "win" if os.name == "nt" else "linux"
 
 
 def test_the_builder_makes_the_nsis_installer_the_roadmap_asks_for(
@@ -59,6 +78,42 @@ def test_the_builder_makes_the_nsis_installer_the_roadmap_asks_for(
     assert nsis["runAfterFinish"] is False, "a silent install must not open a window"
     assert nsis["artifactName"].endswith("${ext}"), "the name keeps the real extension"
     assert "-win-" in nsis["artifactName"], "the file says which platform it is"
+
+
+def test_the_builder_makes_the_appimage_the_roadmap_asks_for(
+    config: dict[str, Any],
+) -> None:
+    """SPEC.md section 3 ships Linux as an AppImage, and nothing else.
+
+    ``executableName`` is set because electron-builder would otherwise take it from
+    ``desktop/package.json``'s name, which is the repository's folder name rather than the
+    app's slug: that name becomes the binary inside the AppImage and the ``Icon`` key of its
+    desktop entry.
+    """
+    targets = config["linux"]["target"]
+    assert [entry["target"] for entry in targets] == ["AppImage"]
+    assert targets[0]["arch"] == ["x64"]
+    app_meta = json.loads((REPO_ROOT / "app_meta.json").read_text(encoding="utf-8"))
+    assert config["linux"]["executableName"] == app_meta["slug"]
+    assert config["linux"]["category"] == "AudioVideo", "the menu category of a video tool"
+    appimage = config["appImage"]
+    assert appimage["artifactName"].endswith("${ext}"), "the name keeps the real extension"
+    assert "-linux-" in appimage["artifactName"], "the file says which platform it is"
+
+
+def test_the_shared_payload_names_no_file_only_one_platform_has(
+    config: dict[str, Any],
+) -> None:
+    """electron-builder only warns about a ``from`` it cannot find and then builds without it.
+
+    So a Windows-named file in the shared list would produce a Linux AppImage with no encoder
+    at all, and nothing would fail loudly: the per-platform blocks carry those entries instead.
+    """
+    for entry in config["extraResources"]:
+        assert not entry["to"].endswith(".exe"), f"{entry['to']} belongs in the win block"
+        assert not Path(entry["from"]).name.endswith(".exe"), (
+            f"{entry['from']} is a Windows file in the payload every build shares"
+        )
 
 
 def test_the_app_installs_for_this_user_and_leaves_their_videos_alone(
@@ -93,7 +148,10 @@ def test_every_payload_the_shell_reads_is_placed_by_the_builder(
         "manifest.json",
     ):
         assert destination in placed, f"nothing places {destination} in the install"
-    assert "ffmpeg/bin/ffmpeg.exe" in placed, "the encoder has no destination"
+    for platform, encoder in (("win", "ffmpeg/bin/ffmpeg.exe"), ("linux", "ffmpeg/bin/ffmpeg")):
+        assert encoder in _extra_resources(config, platform), (
+            f"the {platform} build has no encoder destination"
+        )
     for name in ("python", "ffmpeg", "backend", "ui", "scripts", "app_meta.json"):
         assert name in runtime_source, f"runtime.js never mentions {name}"
 
@@ -128,8 +186,12 @@ def test_only_the_encoder_the_app_runs_travels_with_it(
     text = CONFIG_FILE.read_text(encoding="utf-8")
     assert "ffplay" not in text
     assert "ffprobe" not in text
-    ffmpeg_entry = _extra_resources(config)["ffmpeg/bin/ffmpeg.exe"]
-    assert Path(ffmpeg_entry["from"]).name == "ffmpeg.exe"
+    for platform, target_name in (("win", "windows"), ("linux", "linux")):
+        exe_name = fetch_runtimes.TARGETS[target_name].ffmpeg_exe_name
+        entry = _extra_resources(config, platform)[f"ffmpeg/bin/{exe_name}"]
+        assert Path(entry["from"]).name == exe_name, (
+            f"the {platform} build copies something other than the encoder it fetched"
+        )
 
 
 def test_the_payload_leaves_the_suite_and_the_development_bytecode_out(
@@ -182,15 +244,22 @@ def test_the_sources_the_builder_copies_are_in_the_repository(
 ) -> None:
     """Everything except the fetched runtimes must be here, because CI has no ``resources/``.
 
-    The three ``resources/`` entries are what ``scripts/fetch_runtimes.py`` writes (task 6.3)
-    and are gitignored, so they are only checked on a machine that has fetched them.
+    The ``resources/`` entries are what ``scripts/fetch_runtimes.py`` writes (task 6.3) and are
+    gitignored, so they are only checked on a machine that fetched them -- and only for its own
+    platform, since one machine never holds both encoders.
     """
-    for entry in config["extraResources"]:
-        source = (DESKTOP / entry["from"]).resolve()
-        under_fetched_runtimes = source.is_relative_to(REPO_ROOT / "resources")
-        if under_fetched_runtimes and not source.exists():
-            continue  # task 6.3 has not been run on this machine
-        assert source.exists(), f"{entry['from']} is not in the repository"
+    host = _platform()
+    for platform, entries in (
+        (None, list(config["extraResources"])),
+        *((name, list(config[name].get("extraResources", []))) for name in PLATFORM_KEYS),
+    ):
+        for entry in entries:
+            source = (DESKTOP / entry["from"]).resolve()
+            if source.is_relative_to(REPO_ROOT / "resources") and (
+                platform not in (None, host) or not source.exists()
+            ):
+                continue  # task 6.3 has not been run for this platform on this machine
+            assert source.exists(), f"{entry['from']} is not in the repository"
 
 
 def test_the_layout_rules_hold_in_the_engine_the_shell_runs_in() -> None:
@@ -211,6 +280,29 @@ def test_the_layout_rules_hold_in_the_engine_the_shell_runs_in() -> None:
     )
     assert result.returncode == 0, f"runtime-check said: {result.stdout}\n{result.stderr}"
     assert "all runtime layout checks hold" in result.stdout
+    assert "FAIL" not in result.stdout
+
+
+def test_the_shell_runs_the_interpreter_this_machine_fetched() -> None:
+    """Compare the shell's path arithmetic with the tree the fetch script really produced.
+
+    ``resources/`` is laid out the way the install's ``resources`` folder is (that is what the
+    ``to`` names say), so the recorded ``python_exe`` and ``ffmpeg_exe`` are the same relative
+    paths ``runtime.js`` builds. The Windows archive puts the interpreter at the root of its
+    folder and the Linux one under ``bin``, which is the difference this catches.
+    """
+    manifest = REPO_ROOT / "resources" / "manifest.json"
+    node = shutil.which("node")
+    if node is None or not manifest.is_file():
+        pytest.skip("needs node and a folder scripts/fetch_runtimes.py has written")
+    result = subprocess.run(
+        [node, str(DESKTOP / "runtime-check.js"), "--manifest", str(manifest)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=120,
+    )
+    assert result.returncode == 0, f"runtime-check said: {result.stdout}\n{result.stderr}"
     assert "FAIL" not in result.stdout
 
 

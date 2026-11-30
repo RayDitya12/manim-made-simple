@@ -88,6 +88,8 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
 
 - [x] **8.1 macOS builds in CI** (arm64 and x64), marked allowed-to-fail, labeled experimental in the README with the "Open Anyway" steps. *(Owner review required.)*
   Acceptance: CI produces `.dmg` artifacts; README caveat present. No claim that it works unless someone has tested it.
+- [ ] **8.2 Smoke render on the macOS runners**: CI renders one real video with the payload's own interpreter and encoder, through `backend/app/render.py`.
+  Acceptance: the macOS job prints the clip's size and an H.264 stream summary read back with `ffmpeg -i`, uploads the clip as an artifact, and exits non-zero when either is missing. Still no claim that the app window opens. *(Owner review required.)*
 
 ## Phase 9: Release
 

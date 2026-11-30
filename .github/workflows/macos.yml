@@ -5,10 +5,11 @@
 # three required checks of branch protection (`lint`, `pytest (ubuntu-latest)`,
 # `pytest (windows-latest)`) deliberately exclude everything here.
 #
-# What a green run proves is narrow: the payload assembles and a `.dmg` comes out of
-# electron-builder. Nobody has opened one of these on a Mac, so nothing here claims the app
-# renders on one. The steps that print `otool` and version output exist so the first person
-# who does test it starts from a log rather than from a guess.
+# What a green run proves, and what it still does not: the payload assembles, one real video is
+# rendered by the bundled interpreter and encoder, and a `.dmg` comes out of electron-builder.
+# Nobody has opened one of those images on a Mac, so nothing here claims the app window starts or
+# that a user's machine has what the payload asks of it. The steps that print `otool` and version
+# output exist so the first person who does test it starts from a log rather than from a guess.
 #
 # Both architectures run because the two Apple silicon and Intel machines a user might have
 # need different interpreters: python-build-standalone builds one per architecture, and
@@ -98,6 +99,26 @@ jobs:
             echo "--- $module"
             otool -L "$module"
           done
+
+      # ROADMAP 8.2: the payload assembling and the disk image building are proved by other
+      # steps. This one asks whether a frame is ever drawn. It renders through
+      # backend/app/render.py -- the function the job queue calls -- with the payload's own
+      # interpreter and encoder, under the same MTS_PACKAGED and MTS_FFMPEG pair the Electron
+      # shell sets in an installed app. A gradient background is the route that needs both
+      # Manim's transparent WebM and the FFmpeg command line, so one render covers both.
+      - name: Render one real video with the bundled interpreter
+        run: |
+          resources/python/bin/python3 scripts/smoke_render.py --dest media/smoke
+          ls -l media/smoke
+
+      # The clip itself, so the person reading the run can play it instead of trusting a log.
+      - name: Upload the smoke render
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-render-${{ matrix.arch }}
+          path: media/smoke/*.mp4
+          if-no-files-found: error
+          retention-days: 14
 
       - name: Build the disk image
         working-directory: desktop

@@ -8,6 +8,8 @@
     "start": "electron .",
     "build:win": "electron-builder --win nsis --x64",
     "build:linux": "electron-builder --linux AppImage --x64",
+    "build:mac:arm64": "electron-builder --mac dmg --arm64",
+    "build:mac:x64": "electron-builder --mac dmg --x64",
     "runtime-check": "node runtime-check.js",
     "security-check": "electron security-check.js"
   },

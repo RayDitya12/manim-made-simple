@@ -11,10 +11,10 @@ which is why each pair is checked here rather than by hand.
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -42,8 +42,9 @@ def main_source() -> str:
     return (DESKTOP / "main.js").read_text(encoding="utf-8")
 
 
-#: The two platforms of SPEC.md section 3 that this repository builds installers for.
-PLATFORM_KEYS = ("win", "linux")
+#: The platforms of SPEC.md section 3 this repository builds installers for. macOS is the
+#: experimental one (ROADMAP Phase 8) but its payload contract has to hold all the same.
+PLATFORM_KEYS = ("win", "linux", "mac")
 
 
 def _extra_resources(config: dict[str, Any], platform: str | None = None) -> dict[str, Any]:
@@ -62,7 +63,9 @@ def _extra_resources(config: dict[str, Any], platform: str | None = None) -> dic
 
 def _platform() -> str:
     """The config key of the machine running the tests."""
-    return "win" if os.name == "nt" else "linux"
+    if sys.platform.startswith("win"):
+        return "win"
+    return "mac" if sys.platform == "darwin" else "linux"
 
 
 def test_the_builder_makes_the_nsis_installer_the_roadmap_asks_for(
@@ -99,6 +102,44 @@ def test_the_builder_makes_the_appimage_the_roadmap_asks_for(
     appimage = config["appImage"]
     assert appimage["artifactName"].endswith("${ext}"), "the name keeps the real extension"
     assert "-linux-" in appimage["artifactName"], "the file says which platform it is"
+
+
+def test_the_builder_makes_the_mac_disk_images_the_roadmap_asks_for(
+    config: dict[str, Any],
+) -> None:
+    """SPEC.md section 3 ships macOS as an unsigned ``.dmg`` for arm64 and x64.
+
+    ``identity: null`` is what keeps the build honest about having no certificate: left unset,
+    electron-builder searches the keychain, and a runner without one fails over something that
+    has nothing to do with the app.
+    """
+    targets = config["mac"]["target"]
+    assert [entry["target"] for entry in targets] == ["dmg"], (
+        "SPEC ships a disk image, nothing else"
+    )
+    assert targets[0]["arch"] == ["arm64", "x64"]
+    assert config["mac"]["identity"] is None, "v1 is unsigned, so the README can say so"
+    assert config["mac"]["category"] == "public.app-category.video"
+    dmg = config["dmg"]
+    assert "-mac-" in dmg["artifactName"], "the file says which platform it is"
+    assert "${arch}" in dmg["artifactName"], "two architectures must not overwrite one another"
+    assert dmg["artifactName"].endswith("${ext}"), "the name keeps the real extension"
+
+
+def test_each_mac_architecture_is_built_by_a_command_of_its_own() -> None:
+    """One machine holds one fetched payload, so a build command has to name one architecture.
+
+    The config lists both architectures because either is the host's own, but a command that
+    built both in one run would put this machine's interpreter into the other image as well.
+    """
+    scripts = json.loads((DESKTOP / "package.json").read_text(encoding="utf-8"))["scripts"]
+    for arch in ("arm64", "x64"):
+        command = scripts[f"build:mac:{arch}"]
+        assert f"--mac dmg --{arch}" in command, (
+            f"{command} does not select the dmg target of {arch}"
+        )
+        other = "x64" if arch == "arm64" else "arm64"
+        assert f"--{other}" not in command, f"{command} would build {other} from this payload too"
 
 
 def test_the_shared_payload_names_no_file_only_one_platform_has(
@@ -148,7 +189,11 @@ def test_every_payload_the_shell_reads_is_placed_by_the_builder(
         "manifest.json",
     ):
         assert destination in placed, f"nothing places {destination} in the install"
-    for platform, encoder in (("win", "ffmpeg/bin/ffmpeg.exe"), ("linux", "ffmpeg/bin/ffmpeg")):
+    for platform, encoder in (
+        ("win", "ffmpeg/bin/ffmpeg.exe"),
+        ("linux", "ffmpeg/bin/ffmpeg"),
+        ("mac", "ffmpeg/bin/ffmpeg"),
+    ):
         assert encoder in _extra_resources(config, platform), (
             f"the {platform} build has no encoder destination"
         )
@@ -186,7 +231,11 @@ def test_only_the_encoder_the_app_runs_travels_with_it(
     text = CONFIG_FILE.read_text(encoding="utf-8")
     assert "ffplay" not in text
     assert "ffprobe" not in text
-    for platform, target_name in (("win", "windows"), ("linux", "linux")):
+    for platform, target_name in (
+        ("win", "windows"),
+        ("linux", "linux"),
+        ("mac", "macos-arm64"),
+    ):
         exe_name = fetch_runtimes.TARGETS[target_name].ffmpeg_exe_name
         entry = _extra_resources(config, platform)[f"ffmpeg/bin/{exe_name}"]
         assert Path(entry["from"]).name == exe_name, (

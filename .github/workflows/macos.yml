@@ -1,0 +1,115 @@
+# macOS disk images, built but never trusted (ROADMAP task 8.1).
+#
+# SPEC.md section 3 makes macOS experimental and says outright: never block a release because
+# this build fails. `continue-on-error` on both jobs is how that rule is written down, and the
+# three required checks of branch protection (`lint`, `pytest (ubuntu-latest)`,
+# `pytest (windows-latest)`) deliberately exclude everything here.
+#
+# What a green run proves is narrow: the payload assembles and a `.dmg` comes out of
+# electron-builder. Nobody has opened one of these on a Mac, so nothing here claims the app
+# renders on one. The steps that print `otool` and version output exist so the first person
+# who does test it starts from a log rather than from a guess.
+#
+# Both architectures run because the two Apple silicon and Intel machines a user might have
+# need different interpreters: python-build-standalone builds one per architecture, and
+# PyPI has no macOS wheel of pycairo at all, so the compile happens on that architecture's own
+# runner rather than being crossed over.
+
+name: macOS build (experimental)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# The workflow only reads the repository and uploads its own build output.
+permissions:
+  contents: read
+
+# A newer push to the same branch cancels the run still in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  dmg:
+    name: dmg (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    # ROADMAP 8.1 and SPEC.md section 3: this job is allowed to fail, on purpose.
+    continue-on-error: true
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: macos-arm64
+            runner: macos-26
+          - arch: x64
+            target: macos-x64
+            runner: macos-26-intel
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Show what this machine is
+        run: |
+          sw_vers
+          uname -m
+          echo "brew $(brew --version | head -n 1) under $(brew --prefix)"
+
+      # python-build-standalone is fetched by the script below, so the interpreter running the
+      # script only needs to be new enough for it: SPEC.md section 4 pins 3.11 and the script's
+      # own checks assume nothing older.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      # pycairo, which manim requires, has never published a macOS wheel (all releases checked
+      # on PyPI on 2026-11-30), so pip builds it from source and the build asks pkg-config for
+      # Cairo. scripts/fetch_runtimes.py names the same requirement as build_tools_missing
+      # rather than letting the compile fail inside Meson.
+      - name: Install Cairo for the pycairo build
+        run: |
+          brew install cairo pkg-config
+          echo "PKG_CONFIG_PATH=$(brew --prefix)/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
+          pkg-config --modversion cairo
+
+      - name: Fetch the bundled Python and FFmpeg
+        run: python scripts/fetch_runtimes.py --platform ${{ matrix.target }}
+
+      # The acceptance of ROADMAP 8.1 is a .dmg, not a working app, so these lines are the
+      # record of what the payload really links against. A cairo or pango path under
+      # $(brew --prefix) here is a machine-wide dependency the installer does not carry
+      # (SPEC.md section 12, risk 1). The libx264 check is the one part of the record that has
+      # to hold: backend/app/render.py encodes the gradient composite with that encoder, so an
+      # FFmpeg build without it cannot produce a video the app knows how to make.
+      - name: Record what the payload needs from the system
+        run: |
+          resources/python/bin/python3 -m manim --version
+          resources/ffmpeg/bin/ffmpeg -version | head -n 1
+          resources/ffmpeg/bin/ffmpeg -version | grep '^configuration:'
+          resources/ffmpeg/bin/ffmpeg -encoders | grep -F libx264
+          find resources/python/lib/python3.11/site-packages \
+            -name '*.so' -maxdepth 2 | sort | head -n 20
+          for module in resources/python/lib/python3.11/site-packages/cairo/*.so \
+            resources/python/lib/python3.11/site-packages/manimpango/*.so; do
+            [ -f "$module" ] || continue
+            echo "--- $module"
+            otool -L "$module"
+          done
+
+      - name: Build the disk image
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:mac:${{ matrix.arch }}
+          ls -l dist
+
+      - name: Upload the disk image
+        uses: actions/upload-artifact@v7
+        with:
+          name: manim-made-simple-${{ github.sha }}-mac-${{ matrix.arch }}
+          path: desktop/dist/*.dmg
+          if-no-files-found: error
+          retention-days: 14

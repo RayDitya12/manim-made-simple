@@ -6,9 +6,8 @@
 #   pytest -> the whole backend suite on Linux and on Windows, with one step that renders
 #             a real one-second clip on its own so the render path is visible in the log.
 #
-# macOS is not in the matrix: SPEC.md section 2 lists it as experimental and ROADMAP.md
-# puts the packaging work in Phase 6, so there is nothing here that a Phase 5 runner can
-# prove about a Mac.
+# macOS is not in the test matrix: SPEC.md section 3 lists it as experimental and untested, and
+# its packaging belongs to `macos.yml`, which builds disk images and is allowed to fail.
 
 name: CI
 

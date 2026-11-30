@@ -11,7 +11,9 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
+import stat
 import sys
 import tarfile
 import urllib.error
@@ -90,11 +92,171 @@ def test_ffmpeg_urls_name_the_pinned_branch_asset(fetch_runtimes) -> None:
     assert fetch_runtimes.ffmpeg_asset_name(linux) == "ffmpeg-n9.1-latest-linux64-gpl-9.1.tar.xz"
 
 
-def test_only_official_platforms_are_configured(fetch_runtimes) -> None:
-    assert set(fetch_runtimes.TARGETS) == {"windows", "linux"}
+def test_only_platforms_with_verified_sources_are_configured(fetch_runtimes) -> None:
+    assert set(fetch_runtimes.TARGETS) == {"windows", "linux", "macos-arm64", "macos-x64"}
     with pytest.raises(fetch_runtimes.FetchError) as info:
-        fetch_runtimes.target_for("darwin")
+        fetch_runtimes.target_for("freebsd")
     assert info.value.code == "unsupported_platform"
+
+
+def test_the_mac_targets_are_the_two_architectures_spec_names(fetch_runtimes) -> None:
+    """SPEC.md section 3 builds macOS as arm64 and x64, from different archives."""
+    arm = fetch_runtimes.TARGETS["macos-arm64"]
+    intel = fetch_runtimes.TARGETS["macos-x64"]
+    assert (arm.arch, intel.arch) == ("arm64", "x86_64")
+    assert fetch_runtimes.python_url(arm).endswith(
+        "-aarch64-apple-darwin-install_only_stripped.tar.gz"
+    )
+    assert fetch_runtimes.python_url(intel).endswith(
+        "-x86_64-apple-darwin-install_only_stripped.tar.gz"
+    )
+    for target in (arm, intel):
+        assert target.ffmpeg_kind == "wheel", "FFmpeg-Builds publishes no macOS asset"
+        assert target.ffmpeg_exe_name == "ffmpeg"
+        assert target.python_exe_name == "python3", "the apple archive nests the interpreter"
+        assert re.fullmatch(r"[0-9a-f]{64}", target.python_sha256)
+        assert target.ffmpeg_wheel in fetch_runtimes.ffmpeg_asset_name(target)
+
+
+@pytest.mark.parametrize(
+    ("machine", "expected"),
+    [("arm64", "macos-arm64"), ("aarch64", "macos-arm64"), ("x86_64", "macos-x64")],
+)
+def test_a_mac_machine_of_each_architecture_names_its_own_target(
+    fetch_runtimes, monkeypatch, machine: str, expected: str
+) -> None:
+    monkeypatch.setattr(fetch_runtimes.sys, "platform", "darwin")
+    monkeypatch.setattr(fetch_runtimes.platform, "machine", lambda: machine)
+    assert fetch_runtimes.host_platform() == expected
+    assert fetch_runtimes.target_for().name == expected
+
+
+def test_a_machine_of_an_unconfigured_architecture_is_refused(fetch_runtimes, monkeypatch) -> None:
+    """Every configured target is an x86_64 Linux/Windows or an arm64/x64 macOS build."""
+
+    monkeypatch.setattr(fetch_runtimes.sys, "platform", "darwin")
+    monkeypatch.setattr(fetch_runtimes.platform, "machine", lambda: "arm64")
+    assert fetch_runtimes.target_for("macos-arm64").arch == "arm64"
+
+    monkeypatch.setattr(fetch_runtimes.sys, "platform", "linux")
+    with pytest.raises(fetch_runtimes.FetchError) as info:
+        fetch_runtimes.target_for()
+    assert info.value.code == "unsupported_arch"
+    assert "arm64" in info.value.message
+
+
+def test_pypi_wheel_source_reads_the_url_and_digest(fetch_runtimes) -> None:
+    digest = "c" * 64
+    metadata = json.dumps(
+        {
+            "urls": [
+                {"filename": "other.whl", "url": "https://x/y", "digests": {"sha256": "x" * 64}},
+                {
+                    "filename": "imageio_ffmpeg-0.8.2-py3-none-macosx_12_0_arm64.whl",
+                    "url": "https://files.pythonhosted.org/packages/a/b/file.whl",
+                    "digests": {"sha256": digest},
+                },
+            ]
+        }
+    )
+    url, sha256 = fetch_runtimes.pypi_wheel_source(
+        metadata, "imageio_ffmpeg-0.8.2-py3-none-macosx_12_0_arm64.whl"
+    )
+    assert (url, sha256) == ("https://files.pythonhosted.org/packages/a/b/file.whl", digest)
+
+
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        "not json",
+        json.dumps({"urls": []}),
+        json.dumps(
+            {
+                "urls": [
+                    {"filename": "w.whl", "url": "http://insecure/w.whl", "digests": {"sha256": ""}}
+                ]
+            }
+        ),
+    ],
+)
+def test_pypi_wheel_source_refuses_what_it_cannot_verify(fetch_runtimes, metadata: str) -> None:
+    with pytest.raises(fetch_runtimes.FetchError) as info:
+        fetch_runtimes.pypi_wheel_source(metadata, "w.whl")
+    assert info.value.code == "checksum_missing"
+
+
+def test_place_wheel_binary_lays_the_encoder_where_the_shell_looks(
+    fetch_runtimes, tmp_path
+) -> None:
+    """``runtime.js`` reaches for ``resources/ffmpeg/bin/ffmpeg``; a wheel has no such folder."""
+
+    target = fetch_runtimes.TARGETS["macos-arm64"]
+    archive = tmp_path / target.ffmpeg_wheel
+    archive.write_bytes(
+        _zip(
+            {
+                "imageio_ffmpeg/binaries/README.md": b"docs",
+                "imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v9.0": b"#!/macho\n",
+            }
+        )
+    )
+    exe = fetch_runtimes.place_wheel_binary(archive, target, tmp_path / "resources")
+    assert exe == tmp_path / "resources" / "ffmpeg" / "bin" / "ffmpeg"
+    assert exe.read_bytes() == b"#!/macho\n"
+    if os.name != "nt":
+        assert exe.stat().st_mode & stat.S_IXUSR, "the backend execs this path"
+
+
+def test_place_wheel_binary_needs_exactly_one_encoder(fetch_runtimes, tmp_path) -> None:
+    target = fetch_runtimes.TARGETS["macos-x64"]
+    archive = tmp_path / target.ffmpeg_wheel
+    archive.write_bytes(_zip({"imageio_ffmpeg/binaries/README.md": b"docs"}))
+    with pytest.raises(fetch_runtimes.FetchError) as info:
+        fetch_runtimes.place_wheel_binary(archive, target, tmp_path / "resources")
+    assert info.value.code == "runtime_file_missing"
+
+
+def test_place_wheel_binary_refuses_an_escape(fetch_runtimes, tmp_path) -> None:
+    target = fetch_runtimes.TARGETS["macos-x64"]
+    archive = tmp_path / target.ffmpeg_wheel
+    archive.write_bytes(_zip({"../../ffmpeg-macos-x86_64-v9": b"no"}))
+    with pytest.raises(fetch_runtimes.FetchError) as info:
+        fetch_runtimes.place_wheel_binary(archive, target, tmp_path / "resources")
+    assert info.value.code == "archive_path_unsafe"
+    assert not (tmp_path.parent / "ffmpeg-macos-x86_64-v9").exists()
+
+
+def test_a_mac_build_without_cairo_names_homebrew(fetch_runtimes, monkeypatch) -> None:
+    """PyPI has no macOS wheel of pycairo, so pip's Meson error would otherwise stand alone."""
+
+    monkeypatch.setattr(fetch_runtimes, "_local_name", lambda: "macos-arm64")
+    monkeypatch.setattr(fetch_runtimes, "linux_compiler", lambda: "clang")
+    monkeypatch.setattr(fetch_runtimes, "pkg_config_exists", lambda _modules: False)
+    with pytest.raises(fetch_runtimes.FetchError) as info:
+        fetch_runtimes.check_macos_build_tools()
+    assert info.value.code == "build_tools_missing"
+    assert fetch_runtimes.MAC_BUILD_PACKAGES in info.value.message
+    assert "brew install" in info.value.message
+
+
+def test_a_mac_build_without_a_compiler_is_the_same_code(fetch_runtimes, monkeypatch) -> None:
+    monkeypatch.setattr(fetch_runtimes, "_local_name", lambda: "macos-x64")
+    monkeypatch.setattr(fetch_runtimes, "linux_compiler", lambda: None)
+    with pytest.raises(fetch_runtimes.FetchError) as info:
+        fetch_runtimes.check_macos_build_tools()
+    assert info.value.code == "build_tools_missing"
+    assert "command line tools" in info.value.message
+
+
+def test_a_linux_machine_never_asks_for_homebrew(fetch_runtimes, monkeypatch) -> None:
+    monkeypatch.setattr(fetch_runtimes, "_local_name", lambda: "linux")
+
+    def explode(*_args, **_kwargs):  # pragma: no cover - proves the check is not reached
+        raise AssertionError("the macOS probe belongs to macOS only")
+
+    monkeypatch.setattr(fetch_runtimes, "pkg_config_exists", explode)
+    monkeypatch.setattr(fetch_runtimes, "linux_compiler", explode)
+    fetch_runtimes.check_macos_build_tools()
 
 
 def test_archive_names_match_their_urls(fetch_runtimes) -> None:
@@ -298,7 +460,7 @@ def _fake_run(fetch_runtimes, calls: list[list[str]]):
             return f"Manim Community v{pin}\n"
         if "import fastapi" in joined:
             return ""
-        if args[0].endswith(fetch_runtimes.TARGETS["windows"].python_exe_name):
+        if any(args[0].endswith(t.python_exe_name) for t in fetch_runtimes.TARGETS.values()):
             return f"Python {fetch_runtimes.PYTHON_VERSION}\n"
         return "ffmpeg version 9.1 Copyright (c) 2000-2026 the FFmpeg developers\n"
 
@@ -332,6 +494,88 @@ def test_fetch_all_places_both_runtimes_and_writes_a_manifest(
     assert manifest["verified"] is True
     assert json.loads((dest / "manifest.json").read_text(encoding="utf-8"))["platform"] == "windows"
     assert len(opener.calls) == 3, "python archive, checksums list, ffmpeg archive"
+
+
+def _mac_fixtures(fetch_runtimes, key: str):
+    """Python archive plus a PyPI listing whose wheel holds one FFmpeg binary."""
+
+    python_payload = _tar_gz(
+        {"python/bin/python3": b"fake-interpreter", "python/Lib/os.py": b"# stdlib"}
+    )
+    wheel_payload = _zip(
+        {
+            "imageio_ffmpeg/binaries/README.md": b"notes",
+            "imageio_ffmpeg/binaries/ffmpeg-macos-aarch64-v9.0": b"fake-ffmpeg",
+        }
+    )
+    target = replace(
+        fetch_runtimes.TARGETS[key],
+        python_sha256=hashlib.sha256(python_payload).hexdigest(),
+    )
+    wheel_url = "https://files.pythonhosted.org/packages/aa/bb/" + target.ffmpeg_wheel
+    blobs = {
+        fetch_runtimes.python_url(target): python_payload,
+        fetch_runtimes.IMAGEIO_PYPI_URL: json.dumps(
+            {
+                "urls": [
+                    {
+                        "filename": target.ffmpeg_wheel,
+                        "url": wheel_url,
+                        "digests": {"sha256": hashlib.sha256(wheel_payload).hexdigest()},
+                    }
+                ]
+            }
+        ).encode(),
+        wheel_url: wheel_payload,
+    }
+    return blobs, target, wheel_payload
+
+
+def test_only_this_architecture_is_proven_by_running_it(fetch_runtimes, monkeypatch) -> None:
+    """An Apple Silicon machine must not claim to have verified an x86_64 payload."""
+
+    monkeypatch.setattr(fetch_runtimes, "_local_name", lambda: "macos-arm64")
+    monkeypatch.setattr(fetch_runtimes, "host_arch", lambda: "arm64")
+    assert fetch_runtimes._runs_here(fetch_runtimes.TARGETS["macos-arm64"]) is True
+    assert fetch_runtimes._runs_here(fetch_runtimes.TARGETS["macos-x64"]) is False
+
+
+def test_fetch_all_of_a_mac_target_places_the_wheel_binary(
+    fetch_runtimes, tmp_path, monkeypatch
+) -> None:
+    """The macOS case end to end: a wheel has no ``bin`` folder, so the script makes one."""
+
+    calls: list[list[str]] = []
+    blobs, target, wheel_payload = _mac_fixtures(fetch_runtimes, "macos-arm64")
+    monkeypatch.setattr(fetch_runtimes, "run_checked", _fake_run(fetch_runtimes, calls))
+    monkeypatch.setattr(fetch_runtimes, "_local_name", lambda: target.name)
+    monkeypatch.setattr(fetch_runtimes, "host_arch", lambda: target.arch)
+    monkeypatch.setattr(fetch_runtimes, "linux_compiler", lambda: "clang")
+    monkeypatch.setattr(fetch_runtimes, "pkg_config_exists", lambda _modules: True)
+    opener = RecordingOpener(blobs)
+    dest = tmp_path / "resources"
+
+    manifest = fetch_runtimes.fetch_all(
+        dest,
+        target=target,
+        cache_dir=tmp_path / "downloads",
+        opener=opener,
+        reporter=lambda _msg: None,
+    )
+
+    encoder = dest / "ffmpeg" / "bin" / "ffmpeg"
+    assert encoder.is_file() and encoder.read_bytes() == b"fake-ffmpeg"
+    assert (dest / "python" / "bin" / "python3").is_file()
+    assert manifest["platform"] == "macos-arm64"
+    assert manifest["arch"] == "arm64"
+    assert manifest["ffmpeg_release"] == fetch_runtimes.IMAGEIO_VERSION
+    assert manifest["ffmpeg_exe"] == str(Path("ffmpeg") / "bin" / "ffmpeg")
+    assert manifest["ffmpeg_sha256"] == hashlib.sha256(wheel_payload).hexdigest()
+    assert manifest["verified"] is True
+    assert len(opener.calls) == 3, "python archive, PyPI metadata, ffmpeg wheel"
+    assert fetch_runtimes.FFMPEG_CHECKSUMS_URL not in opener.calls, (
+        "the archive host has no macOS build to list"
+    )
 
 
 def test_fetch_all_installs_the_backend_stack_into_the_bundled_python(
@@ -390,9 +634,10 @@ def test_a_complete_fetch_is_not_repeated(fetch_runtimes, tmp_path) -> None:
             {
                 "manifest_schema": fetch_runtimes.MANIFEST_SCHEMA,
                 "platform": target.name,
+                "arch": target.arch,
                 "pbs_tag": fetch_runtimes.PBS_TAG,
                 "python_version": fetch_runtimes.PYTHON_VERSION,
-                "ffmpeg_release": fetch_runtimes.FFMPEG_BRANCH,
+                "ffmpeg_release": target.ffmpeg_release,
                 "manim_requirement": f"manim=={fetch_runtimes.read_manim_pin()}",
                 "python_exe": "python/python.exe",
                 "ffmpeg_exe": "ffmpeg/bin/ffmpeg.exe",

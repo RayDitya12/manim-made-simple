@@ -82,6 +82,7 @@ check(
 for (const [platform, suffix, pythonParts] of [
   ["win32", ".exe", ["python", "python.exe"]],
   ["linux", "", ["python", "bin", "python3"]],
+  ["darwin", "", ["python", "bin", "python3"]],
 ]) {
   const layout = packagedLayout(platform);
   check(
@@ -181,7 +182,14 @@ if (manifestArgument !== -1) {
     check("the fetch wrote a readable manifest", false, error.message);
   }
   const payload = path.dirname(path.resolve(manifestFile));
-  const hostPlatform = process.platform === "win32" ? "windows" : "linux";
+  // The fetch script names a macOS folder by architecture, because the two Apple targets
+  // differ only there; every other platform has one entry.
+  const hostPlatform =
+    process.platform === "win32"
+      ? "windows"
+      : process.platform === "darwin"
+        ? `macos-${process.arch === "x64" ? "x64" : "arm64"}`
+        : "linux";
   const named = ["python_exe", "ffmpeg_exe"].filter(
     (key) =>
       manifest && typeof manifest[key] === "string" && manifest[key] !== "",

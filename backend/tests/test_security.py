@@ -184,6 +184,21 @@ def test_a_rebinding_attempt_cannot_read_a_video(app: Any) -> None:
     assert body != b"not a real video"
 
 
+def test_a_rebinding_attempt_cannot_clear_the_cache(app: Any) -> None:
+    """ROADMAP 6.5: the action deletes files, so it stands behind the same guard as the render."""
+    status, _, body = asgi_call(
+        app,
+        "/api/cache/clear",
+        method="POST",
+        host="evil.example.com",
+        origin="http://evil.example.com",
+    )
+    assert status == 400
+    assert error_code(body) == "host_not_allowed"
+    assert b"removed" not in body
+    assert (app.state.jobs.output_dir / "ab12-preview.mp4").is_file()
+
+
 def test_a_missing_host_header_is_refused(app: Any) -> None:
     status, _, body = asgi_call(app, "/api/health", host=None)
     assert status == 400

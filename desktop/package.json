@@ -1,6 +1,6 @@
 {
   "name": "manim-made-simple-desktop",
-  "version": "0.0.0",
+  "version": "0.1.0-rc1",
   "private": true,
   "description": "Electron shell for Manim Made Simple",
   "main": "main.js",

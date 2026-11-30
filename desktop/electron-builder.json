@@ -25,14 +25,31 @@
     { "from": "../scripts/check_env.py", "to": "scripts/check_env.py" },
     { "from": "../ui", "to": "ui" },
     { "from": "../resources/python", "to": "python" },
-    {
-      "from": "../resources/ffmpeg/bin/ffmpeg.exe",
-      "to": "ffmpeg/bin/ffmpeg.exe"
-    },
     { "from": "../resources/manifest.json", "to": "manifest.json" }
   ],
   "win": {
-    "target": [{ "target": "nsis", "arch": ["x64"] }]
+    "target": [{ "target": "nsis", "arch": ["x64"] }],
+    "extraResources": [
+      {
+        "from": "../resources/ffmpeg/bin/ffmpeg.exe",
+        "to": "ffmpeg/bin/ffmpeg.exe"
+      }
+    ]
+  },
+  "linux": {
+    "target": [{ "target": "AppImage", "arch": ["x64"] }],
+    "executableName": "manim-made-simple",
+    "category": "AudioVideo",
+    "description": "Create animated text videos in Manim style, no coding needed",
+    "extraResources": [
+      {
+        "from": "../resources/ffmpeg/bin/ffmpeg",
+        "to": "ffmpeg/bin/ffmpeg"
+      }
+    ]
+  },
+  "appImage": {
+    "artifactName": "manim-made-simple-${version}-linux-${arch}.${ext}"
   },
   "nsis": {
     "oneClick": false,

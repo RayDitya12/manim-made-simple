@@ -7,6 +7,7 @@
   "scripts": {
     "start": "electron .",
     "build:win": "electron-builder --win nsis --x64",
+    "build:linux": "electron-builder --linux AppImage --x64",
     "runtime-check": "node runtime-check.js",
     "security-check": "electron security-check.js"
   },

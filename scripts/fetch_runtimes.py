@@ -9,6 +9,11 @@ section 4 into a folder that is never committed (``resources/`` is in ``.gitigno
 * ``resources/ffmpeg`` -- an FFmpeg build with its ``bin`` folder, which
   ``backend/app/render.py`` reaches through ``MTS_FFMPEG`` (SPEC.md section 7).
 
+On Linux, two packages of ``requirements.txt`` have no wheel for that platform, so the bundled
+interpreter builds them from source with the system Cairo and Pango; :func:`check_linux_build_tools`
+names what has to be installed first. Windows needs no compiler because those two publish wheels
+for it.
+
 Sources were checked against the upstream release metadata on 2026-11-29 and are pinned
 in the constants below:
 
@@ -83,6 +88,17 @@ DOWNLOAD_TIMEOUT_SECONDS = 120.0
 RUN_TIMEOUT_SECONDS = 60.0
 PIP_TIMEOUT_SECONDS = 1800.0
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+
+#: Manim's two text-rendering dependencies, which PyPI lists no Linux wheel for. Their release
+#: files of 2026-11-30 hold 47 downloads between them and none carries a ``linux`` tag, so a
+#: Linux build compiles them against the system Cairo and Pango.
+SOURCE_ONLY_ON_LINUX = ("pycairo", "manimpango")
+LINUX_COMPILERS = ("cc", "gcc", "clang")
+LINUX_PKG_CONFIG_MODULES = ("cairo", "pango")
+#: What that compile needs on Debian/Ubuntu. ``libcairo2-dev``/``libpango1.0-dev`` are build-time
+#: faces of libraries the finished modules link against at run time too, which is why the
+#: AppImage ships the compiled modules and not the libraries (SPEC.md section 12, risk 1).
+LINUX_BUILD_PACKAGES = "build-essential pkg-config libcairo2-dev libpango1.0-dev"
 
 #: How URLs are read; tests replace it with an in-memory double.
 Opener = Callable[[str], io.IOBase]
@@ -428,6 +444,7 @@ def run_checked(
     *,
     timeout: float = RUN_TIMEOUT_SECONDS,
     cwd: Path | None = None,
+    env: dict[str, str] | None = None,
 ) -> str:
     """Run a command from an argument list and return its combined output.
 
@@ -445,6 +462,8 @@ def run_checked(
         "timeout": timeout,
         "cwd": str(cwd) if cwd is not None else None,
     }
+    if env is not None:
+        kwargs["env"] = env
     if os.name == "nt":
         kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     try:
@@ -482,9 +501,56 @@ def check_python(exe: Path, expected_version: str = PYTHON_VERSION) -> str:
     return output
 
 
-def install_requirements(exe: Path, requirements: Path = REQUIREMENTS_FILE) -> str:
-    """Install the backend's pinned stack into the bundled interpreter."""
+def linux_compiler() -> str | None:
+    """The C compiler installed on this machine, in the order a source build accepts."""
 
+    return next((compiler for compiler in LINUX_COMPILERS if shutil.which(compiler)), None)
+
+
+def check_linux_build_tools() -> None:
+    """Name the packages a Linux build machine needs before anything is compiled.
+
+    ``pip`` answers a missing compiler or a missing ``.pc`` file with a Meson traceback from
+    inside ``pycairo`` or ``manimpango``. This is the one place that knows why either of them is
+    being built at all, so it says so once, in a code and a sentence, before the install starts.
+    """
+
+    if _local_name() != "linux":
+        return
+    if linux_compiler() is None:
+        raise FetchError(
+            "build_tools_missing",
+            f"no C compiler found. A Linux build compiles {' and '.join(SOURCE_ONLY_ON_LINUX)} "
+            f"because neither publishes a Linux wheel; install {LINUX_BUILD_PACKAGES} first.",
+        )
+    if shutil.which("pkg-config") is None:
+        raise FetchError(
+            "build_tools_missing",
+            f"'pkg-config' is not on PATH; install it with {LINUX_BUILD_PACKAGES} so the build "
+            "can find the system Cairo and Pango.",
+        )
+    try:
+        run_checked(["pkg-config", "--exists", *LINUX_PKG_CONFIG_MODULES])
+    except (FetchError, OSError):
+        raise FetchError(
+            "build_tools_missing",
+            f"pkg-config cannot find {' and '.join(LINUX_PKG_CONFIG_MODULES)}. Install "
+            f"{LINUX_BUILD_PACKAGES} (on Fedora: cairo-devel pango-devel pkgconf) before "
+            "fetching the runtimes.",
+        ) from None
+
+
+def install_requirements(exe: Path, requirements: Path = REQUIREMENTS_FILE) -> str:
+    """Install the backend's pinned stack into the bundled interpreter.
+
+    On Linux the compiler is named on the way in: python-build-standalone records the clang it
+    was built with in ``sysconfig`` (``CC = 'clang -pthread'``), setuptools reuses that for every
+    source build, and a machine that has gcc but not clang then stops inside ``manimpango`` with
+    "No such file or directory: 'clang'". ``CC`` overrides the recorded name with the compiler
+    that is really installed.
+    """
+
+    compiler = linux_compiler() if _local_name() == "linux" else None
     output = run_checked(
         [
             str(exe),
@@ -499,6 +565,7 @@ def install_requirements(exe: Path, requirements: Path = REQUIREMENTS_FILE) -> s
         ],
         timeout=PIP_TIMEOUT_SECONDS,
         cwd=REPO_ROOT,
+        env={**os.environ, "CC": compiler} if compiler else None,
     )
     return " | ".join(output.strip().splitlines()[-2:])
 
@@ -670,6 +737,7 @@ def _prove_runtimes(
     manifest["ffmpeg_reported"] = ffmpeg_banner[0].strip()
     reporter(f"ffmpeg  {manifest['ffmpeg_reported']}")
     reporter(f"install {requirements.name} into the bundled Python (this takes a while)")
+    check_linux_build_tools()
     manifest["pip_summary"] = install_requirements(python_exe, requirements)
     manifest["manim_reported"] = check_manim(python_exe, manim_pin)
     check_backend_imports(python_exe)

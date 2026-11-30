@@ -410,6 +410,94 @@ def test_a_complete_fetch_is_not_repeated(fetch_runtimes, tmp_path) -> None:
     assert manifest["platform"] == "windows"
 
 
+def test_a_linux_build_without_a_compiler_names_the_packages(fetch_runtimes, monkeypatch) -> None:
+    """The Meson traceback pip emits does not mention that PyPI has no Linux wheel (7.1)."""
+
+    monkeypatch.setattr(fetch_runtimes, "_local_name", lambda: "linux")
+    monkeypatch.setattr(fetch_runtimes.shutil, "which", lambda _name: None)
+
+    with pytest.raises(fetch_runtimes.FetchError) as info:
+        fetch_runtimes.check_linux_build_tools()
+
+    assert info.value.code == "build_tools_missing"
+    assert fetch_runtimes.LINUX_BUILD_PACKAGES in info.value.message
+    assert "manimpango" in info.value.message
+
+
+def test_a_linux_build_without_the_cairo_pango_headers_is_the_same_code(
+    fetch_runtimes, monkeypatch
+) -> None:
+    monkeypatch.setattr(fetch_runtimes, "_local_name", lambda: "linux")
+    monkeypatch.setattr(fetch_runtimes.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    def no_pc_files(_args, **_kwargs):
+        raise fetch_runtimes.FetchError("runtime_check_failed", "")
+
+    monkeypatch.setattr(fetch_runtimes, "run_checked", no_pc_files)
+    with pytest.raises(fetch_runtimes.FetchError) as info:
+        fetch_runtimes.check_linux_build_tools()
+    assert info.value.code == "build_tools_missing"
+    assert "libpango1.0-dev" in info.value.message
+
+
+def test_a_windows_fetch_needs_no_compiler_at_all(fetch_runtimes, monkeypatch) -> None:
+    """Both source-only packages publish Windows wheels, so nothing is built and nothing probed."""
+
+    monkeypatch.setattr(fetch_runtimes, "_local_name", lambda: "windows")
+
+    def explode(_name):  # pragma: no cover - proves the check is not reached
+        raise AssertionError("a windows build must not look for a compiler")
+
+    monkeypatch.setattr(fetch_runtimes.shutil, "which", explode)
+    fetch_runtimes.check_linux_build_tools()
+
+
+def test_the_compile_names_the_installed_compiler_on_linux_only(
+    fetch_runtimes, monkeypatch
+) -> None:
+    """python-build-standalone records clang in sysconfig; CC overrides it with what exists."""
+
+    seen: list[dict | None] = []
+
+    def capture(_args, **kwargs):
+        seen.append(kwargs.get("env"))
+        return "Installing collected packages: manim\nSuccessfully installed manim-0.22.1\n"
+
+    monkeypatch.setattr(fetch_runtimes, "linux_compiler", lambda: "gcc")
+    monkeypatch.setattr(fetch_runtimes, "run_checked", capture)
+    monkeypatch.setattr(fetch_runtimes, "_local_name", lambda: "windows")
+    fetch_runtimes.install_requirements(Path("x/python.exe"))
+    monkeypatch.setattr(fetch_runtimes, "_local_name", lambda: "linux")
+    fetch_runtimes.install_requirements(Path("x/bin/python3"))
+
+    assert seen[0] is None, "a windows install inherits the environment unchanged"
+    assert seen[1] is not None and seen[1]["CC"] == "gcc"
+
+
+def test_the_cairo_pango_requirement_is_checked_before_the_compile(
+    fetch_runtimes, monkeypatch
+) -> None:
+    order: list[str] = []
+    fake_run = _fake_run(fetch_runtimes, [])
+
+    def run(args, **kwargs):
+        order.append("pip" if "install" in args else "other")
+        return fake_run(args, **kwargs)
+
+    monkeypatch.setattr(fetch_runtimes, "run_checked", run)
+    monkeypatch.setattr(fetch_runtimes, "check_linux_build_tools", lambda: order.append("tools"))
+    fetch_runtimes._prove_runtimes(
+        Path("x/python.exe"),
+        Path("x/bin/ffmpeg.exe"),
+        {},
+        fetch_runtimes.read_manim_pin(),
+        fetch_runtimes.REQUIREMENTS_FILE,
+        lambda _message: None,
+    )
+
+    assert order.index("tools") < order.index("pip")
+
+
 def test_read_manim_pin_needs_an_exact_pin(fetch_runtimes, tmp_path) -> None:
     assert re.fullmatch(r"\d+\.\d+\.\d+", fetch_runtimes.read_manim_pin())
     unpinned = tmp_path / "requirements.txt"

@@ -17,6 +17,21 @@ function exeName(base, platform) {
 }
 
 /**
+ * Where the bundled interpreter sits inside the payload.
+ *
+ * Not `exeName` applied to one folder: python-build-standalone puts `python.exe` at the
+ * root of its tree on Windows and `bin/python3` one level down on Linux, which is exactly
+ * what `scripts/fetch_runtimes.py` records as `python_exe` for each platform. A single
+ * joined path would name a file the Linux install never has.
+ */
+function bundledPython(resourcesPath, platform) {
+  if (platform === "win32") {
+    return path.join(resourcesPath, "python", "python.exe");
+  }
+  return path.join(resourcesPath, "python", "bin", "python3");
+}
+
+/**
  * The folder layout the shell starts from.
  *
  * `resourcesPath` is the directory electron-builder fills with the app's payload: the
@@ -42,7 +57,7 @@ function runtimeLayout({ isPackaged, resourcesPath, repoRoot, platform }) {
     mode: "packaged",
     backendRoot: resourcesPath,
     appMetaFile: path.join(resourcesPath, "app_meta.json"),
-    python: path.join(resourcesPath, "python", exeName("python", platform)),
+    python: bundledPython(resourcesPath, platform),
     env: {
       MTS_PACKAGED: "1",
       MTS_FFMPEG: path.join(
@@ -74,4 +89,4 @@ function developmentPython({ repoRoot, platform, env, exists }) {
   return exists(venv) ? venv : exeName("python", platform);
 }
 
-module.exports = { developmentPython, exeName, runtimeLayout };
+module.exports = { bundledPython, developmentPython, exeName, runtimeLayout };

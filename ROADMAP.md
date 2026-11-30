@@ -81,7 +81,7 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
 
 ## Phase 7: Linux
 
-- [ ] **7.1 AppImage build** on a Linux runner/VM.
+- [x] **7.1 AppImage build** on a Linux runner/VM.
   Acceptance: runs on a clean Linux install; Cairo/Pango handling documented (bundled or required packages listed in README).
 
 ## Phase 8: macOS (experimental)

@@ -1,7 +1,13 @@
 // Checks the runtime layout rules, and optionally one real install against them
-// (ROADMAP 6.4). Run with `npm run runtime-check`, or, after installing the app:
+// (ROADMAP tasks 6.4 and 7.1). Run with `npm run runtime-check`, or, after installing
+// the app:
 //
 //   node desktop/runtime-check.js --resources "C:\path\to\install\resources"
+//
+// or against a folder `scripts/fetch_runtimes.py` has just written, which is how a
+// build machine proves the two files agree before anything is packaged:
+//
+//   node desktop/runtime-check.js --manifest resources/manifest.json
 //
 // Without `--resources` this proves the arithmetic in `runtime.js`: which interpreter a
 // packaged app runs, which two environment variables it is handed, and that neither of
@@ -11,7 +17,7 @@
 
 const fs = require("node:fs");
 const path = require("node:path");
-const { developmentPython, runtimeLayout } = require("./runtime.js");
+const { developmentPython, exeName, runtimeLayout } = require("./runtime.js");
 
 const repoRoot = path.join(__dirname, "..");
 // A folder that does not exist, spelled the way this engine reads an absolute path: a Windows
@@ -71,14 +77,16 @@ check(
   }) === path.join(repoRoot, ".venv", "Scripts", "python.exe"),
 );
 
-for (const [platform, suffix] of [
-  ["win32", ".exe"],
-  ["linux", ""],
+// Each entry is what the runtime archive of that platform really contains, which is what
+// scripts/fetch_runtimes.py records as `python_exe` and `ffmpeg_exe` after unpacking it.
+for (const [platform, suffix, pythonParts] of [
+  ["win32", ".exe", ["python", "python.exe"]],
+  ["linux", "", ["python", "bin", "python3"]],
 ]) {
   const layout = packagedLayout(platform);
   check(
-    `a packaged ${platform} app runs the interpreter it ships`,
-    layout.python === path.join(install, "python", `python${suffix}`),
+    `a packaged ${platform} app runs the interpreter its own archive layout gives it`,
+    layout.python === path.join(install, ...pythonParts),
     layout.python,
   );
   check(
@@ -106,9 +114,19 @@ const resourcesArgument = process.argv.indexOf("--resources");
 if (resourcesArgument !== -1) {
   const resources = process.argv[resourcesArgument + 1];
   console.log(`\nauditing the install payload in ${resources}`);
+  // Where this platform's install keeps the two programs is asked of `runtime.js`, not
+  // spelled out again here, so the audit looks at the paths the shell will really read.
+  const layout = runtimeLayout({
+    isPackaged: true,
+    resourcesPath: resources,
+    repoRoot,
+    platform: process.platform,
+  });
+  const inside = (absolute) => path.relative(resources, absolute);
+  const ffmpegDir = path.dirname(layout.env.MTS_FFMPEG);
   const present = [
-    ["bundled interpreter", path.join("python", "python.exe")],
-    ["bundled FFmpeg", path.join("ffmpeg", "bin", "ffmpeg.exe")],
+    ["bundled interpreter", inside(layout.python)],
+    ["bundled FFmpeg", inside(layout.env.MTS_FFMPEG)],
     ["backend package", path.join("backend", "app", "main.py")],
     ["fixed template", path.join("backend", "scenes", "text_scene.py")],
     ["bundled fonts", path.join("backend", "fonts", "Inter.ttf")],
@@ -123,8 +141,14 @@ if (resourcesArgument !== -1) {
     check(label, fs.existsSync(target), target);
   }
   const absent = [
-    ["ffplay.exe is not shipped", path.join("ffmpeg", "bin", "ffplay.exe")],
-    ["ffprobe.exe is not shipped", path.join("ffmpeg", "bin", "ffprobe.exe")],
+    [
+      `${exeName("ffplay", process.platform)} is not shipped`,
+      path.join(ffmpegDir, exeName("ffplay", process.platform)),
+    ],
+    [
+      `${exeName("ffprobe", process.platform)} is not shipped`,
+      path.join(ffmpegDir, exeName("ffprobe", process.platform)),
+    ],
     // The builder's filter leaves the test suite out of the payload. Bytecode caches cannot be
     // claimed here: Python writes its own beside the app's sources the first time it runs, so
     // an install that has been opened once always has them.
@@ -139,6 +163,63 @@ if (resourcesArgument !== -1) {
     // A path is named only when it is really there, so a passing line never reads as if the
     // thing it just declared absent exists.
     check(label, !found, found ? `found ${target}` : "");
+  }
+}
+
+const manifestArgument = process.argv.indexOf("--manifest");
+if (manifestArgument !== -1) {
+  const manifestFile = process.argv[manifestArgument + 1];
+  console.log(
+    `\ncomparing the shell's paths with the fetch recorded in ${manifestFile}`,
+  );
+  let manifest = null;
+  try {
+    manifest = JSON.parse(fs.readFileSync(manifestFile, "utf8"));
+  } catch (error) {
+    // A check script that dies on a stack trace tells a build machine nothing, so an absent or
+    // unreadable manifest is reported as the failed check that it is.
+    check("the fetch wrote a readable manifest", false, error.message);
+  }
+  const payload = path.dirname(path.resolve(manifestFile));
+  const hostPlatform = process.platform === "win32" ? "windows" : "linux";
+  const named = ["python_exe", "ffmpeg_exe"].filter(
+    (key) =>
+      manifest && typeof manifest[key] === "string" && manifest[key] !== "",
+  );
+  if (manifest === null) {
+    // reported above
+  } else if (manifest.platform !== hostPlatform) {
+    console.log(
+      `skipped: the folder holds ${manifest.platform} runtimes and this is ${hostPlatform}`,
+    );
+  } else if (named.length !== 2) {
+    check(
+      "the manifest names both programs",
+      false,
+      `found ${named.join(", ") || "neither"} in ${manifestFile}`,
+    );
+  } else {
+    const layout = runtimeLayout({
+      isPackaged: true,
+      resourcesPath: payload,
+      repoRoot,
+      platform: process.platform,
+    });
+    // `python_exe` and `ffmpeg_exe` are paths inside the folder the fetch script wrote, which
+    // is the same folder electron-builder fills and the shell reads. Two programs, two files,
+    // one layout: this fails on the day `runtime.js` and the archive stop agreeing.
+    const sameFile = (absolute, relative) =>
+      path.resolve(absolute) === path.resolve(payload, relative);
+    check(
+      "the shell runs the interpreter the fetch recorded",
+      sameFile(layout.python, manifest.python_exe),
+      `${layout.python} vs ${path.join(payload, manifest.python_exe)}`,
+    );
+    check(
+      "the shell names the encoder the fetch recorded",
+      sameFile(layout.env.MTS_FFMPEG, manifest.ffmpeg_exe),
+      `${layout.env.MTS_FFMPEG} vs ${path.join(payload, manifest.ffmpeg_exe)}`,
+    );
   }
 }
 

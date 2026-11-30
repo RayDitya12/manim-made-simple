@@ -290,10 +290,33 @@ To open it anyway:
 Rendered videos go to `~/Library/Application Support/manim-made-simple/videos`, and removing
 the app leaves them there.
 
+## Releasing
+
+One number, written in three files: `app_meta.json` (what the running app reports, and part of
+the cache key), `desktop/package.json` (what electron-builder puts in the installer names) and
+`pyproject.toml`. `.github/workflows/release.yml` runs on a tag shaped `v0.1.0` or
+`v0.1.0-rc1` and reads that number from the tag:
+
+1. Bump the three files in a pull request.
+2. Merge it, then tag the commit that landed on `main`: `git tag v0.1.0 && git push origin v0.1.0`.
+3. The workflow compares the tag with the files, builds the NSIS installer and the AppImage
+   (plus the allowed-to-fail macOS images), renders one real video with each payload before it
+   is assembled into a file, and attaches what came out to a GitHub Release named by the tag.
+
+A tag that does not match the committed number, or that names the development placeholder
+`0.0.0`, stops the run before an installer is built. Ask the same question locally:
+
+```bash
+python scripts/release_version.py v0.1.0-rc1   # exit 0 when the tree is ready for that tag
+```
+
+A suffix such as `-rc1` publishes the release marked as a prerelease. No installer is code-signed
+or notarised, so the warnings in the sections above apply to everything a release carries.
+
 ## Repository layout
 
 - `backend/` — FastAPI app, the fixed Manim scene template, bundled fonts, tests
 - `ui/` — plain HTML/CSS/JS frontend with English and Indonesian locales
 - `desktop/` — Electron shell (added in Phase 6)
 - `scripts/` — runtime fetch and build helpers
-- `.github/workflows/` — CI (added in Phase 5) and the allowed-to-fail macOS build (Phase 8)
+- `.github/workflows/` — CI (Phase 5), the allowed-to-fail macOS build (Phase 8), the release (Phase 9)

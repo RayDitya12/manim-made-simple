@@ -131,16 +131,19 @@ The packaged app never uses the user's Python or FFmpeg (SPEC.md section 4), so
 both are fetched into `resources/`:
 
 ```bash
-python scripts/fetch_runtimes.py        # windows or linux x64, this machine by default
+python scripts/fetch_runtimes.py        # windows, linux or macos, this machine by default
 resources\python\python.exe -m manim --version   # Manim Community 0.22.1
 ```
 
 The two runtimes keep their own platform's layout inside `resources/`: the Windows archive puts
-`python.exe` at the top of its tree, the Linux one nests it as `bin/python3`.
+`python.exe` at the top of its tree, the Linux and macOS ones nest it as `bin/python3`, and a
+macOS encoder arrives as one file, which the script places in `ffmpeg/bin/` itself.
 
 The script downloads python-build-standalone (MPL-2.0) and an FFmpeg build
-(FFmpeg-Builds, GPL-3.0), checks each archive against a SHA-256 — pinned for the
-Python tag, read from the upstream `checksums.sha256` for FFmpeg — unpacks them
+(FFmpeg-Builds, GPL-3.0; on macOS the same GPL build inside `imageio-ffmpeg`, a
+BSD-2-Clause wrapper, because FFmpeg-Builds publishes no macOS file), checks each
+archive against a SHA-256 — pinned for the
+Python tag, read from the upstream `checksums.sha256` or from PyPI for FFmpeg — unpacks them
 into `resources/python` and `resources/ffmpeg`, installs `requirements.txt` into
 that Python, and records the result in `resources/manifest.json`. On Linux that install is a
 compile of `pycairo` and `manimpango`, so `build-essential pkg-config libcairo2-dev
@@ -155,9 +158,11 @@ That wiring is one rule, not a convention: when the
 shell also sets `MTS_PACKAGED=1`, the backend refuses an `ffmpeg` found on `PATH`
 entirely, so a broken bundle reports `ffmpeg_missing` instead of quietly borrowing a
 program from the machine. Without `MTS_PACKAGED`, the terminal workflow above keeps its
-`PATH` fallback. macOS has no entry yet: its experimental Phase 8
-build needs an FFmpeg source nobody has verified, so the script refuses that
-target instead of guessing.
+`PATH` fallback. macOS has two entries, `--platform macos-arm64` and `--platform macos-x64`.
+Its encoder cannot come from FFmpeg-Builds, which publishes no macOS file at all, so the
+script takes the FFmpeg binary out of an `imageio-ffmpeg` wheel instead: the same GPL build
+with `--enable-libx264`, which the gradient composite needs, pinned by version and checked
+against the SHA-256 PyPI records for it.
 
 ### Windows installer
 
@@ -232,10 +237,55 @@ libraries, `--appimage-extract-and-run` runs the same payload without a mount. R
 land in `~/.config/manim-made-simple/videos`, and removing the AppImage leaves them there. The
 build is not signed, and its icon is still Electron's default.
 
+### macOS disk image (experimental)
+
+macOS is not a supported platform yet. CI builds a disk image for both Apple silicon and
+Intel, and nothing more: no one working on this project has opened one of those images on a
+Mac, so nothing below is a promise that the app renders there. The build is marked
+allowed-to-fail, which means a red macOS job never stops a Windows or Linux release.
+
+The same payload, built on a Mac:
+
+```bash
+brew install cairo pkg-config           # pycairo has no macOS wheel, see the note below
+python3 scripts/fetch_runtimes.py --platform macos-arm64   # or macos-x64
+cd desktop
+npm install
+npm run build:mac:arm64      # desktop/dist/manim-made-simple-<version>-mac-arm64.dmg
+```
+
+| Path                                                       | What it is                                                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `python/bin/python3`                                       | python-build-standalone with Manim and the backend's dependencies           |
+| `ffmpeg/bin/ffmpeg`                                        | the encoder, taken out of an `imageio-ffmpeg` wheel                          |
+| `backend/`, `ui/`, `scripts/check_env.py`, `app_meta.json` | the app itself, in the sibling layout the backend already resolves from     |
+| `manifest.json`                                            | which build of each runtime was fetched, with its SHA-256                   |
+
+Two things make this build uncertain, and the CI log prints the evidence for both rather than
+arguing about them:
+
+- **Cairo.** `pycairo` is a dependency of Manim, and PyPI has never published a macOS wheel of
+  it, so the bundled interpreter compiles it against the Cairo from Homebrew. The compiled
+  module may ask that folder for `libcairo` every time it loads, which a Mac without Homebrew
+  does not have. The `otool -L` lines in the build log show what the module actually asks for.
+- **Signing.** There is no Apple certificate, so the app is unsigned and not notarised. macOS
+  will not start it on first launch.
+
+To open it anyway:
+
+1. Double-click the `.dmg` and drag **Manim Made Simple** to Applications.
+2. Try to open it once; macOS reports it is from an unidentified developer.
+3. Open **System Settings**, then **Privacy & Security**, and scroll to the message about
+   Manim Made Simple.
+4. Press **Open Anyway**, then confirm. The app opens from then on.
+
+Rendered videos go to `~/Library/Application Support/manim-made-simple/videos`, and removing
+the app leaves them there.
+
 ## Repository layout
 
 - `backend/` — FastAPI app, the fixed Manim scene template, bundled fonts, tests
 - `ui/` — plain HTML/CSS/JS frontend with English and Indonesian locales
 - `desktop/` — Electron shell (added in Phase 6)
 - `scripts/` — runtime fetch and build helpers
-- `.github/workflows/` — CI (added in Phase 5)
+- `.github/workflows/` — CI (added in Phase 5) and the allowed-to-fail macOS build (Phase 8)

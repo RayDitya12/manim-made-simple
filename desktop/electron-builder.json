@@ -48,6 +48,21 @@
       }
     ]
   },
+  "mac": {
+    "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }],
+    "category": "public.app-category.video",
+    "executableName": "manim-made-simple",
+    "identity": null,
+    "extraResources": [
+      {
+        "from": "../resources/ffmpeg/bin/ffmpeg",
+        "to": "ffmpeg/bin/ffmpeg"
+      }
+    ]
+  },
+  "dmg": {
+    "artifactName": "manim-made-simple-${version}-mac-${arch}.${ext}"
+  },
   "appImage": {
     "artifactName": "manim-made-simple-${version}-linux-${arch}.${ext}"
   },

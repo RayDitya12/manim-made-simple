@@ -25,6 +25,10 @@ python -m venv .venv
 pip install -r requirements-dev.txt
 ```
 
+On Linux the last command compiles `pycairo` and `manimpango`, because PyPI has no Linux wheel
+for either, so the headers have to be there first:
+`sudo apt install build-essential pkg-config libcairo2-dev libpango1.0-dev`.
+
 Run the checks:
 
 ```bash
@@ -131,11 +135,17 @@ python scripts/fetch_runtimes.py        # windows or linux x64, this machine by 
 resources\python\python.exe -m manim --version   # Manim Community 0.22.1
 ```
 
+The two runtimes keep their own platform's layout inside `resources/`: the Windows archive puts
+`python.exe` at the top of its tree, the Linux one nests it as `bin/python3`.
+
 The script downloads python-build-standalone (MPL-2.0) and an FFmpeg build
 (FFmpeg-Builds, GPL-3.0), checks each archive against a SHA-256 — pinned for the
 Python tag, read from the upstream `checksums.sha256` for FFmpeg — unpacks them
 into `resources/python` and `resources/ffmpeg`, installs `requirements.txt` into
-that Python, and records the result in `resources/manifest.json`. Nothing in
+that Python, and records the result in `resources/manifest.json`. On Linux that install is a
+compile of `pycairo` and `manimpango`, so `build-essential pkg-config libcairo2-dev
+libpango1.0-dev` have to be installed first; the script answers `build_tools_missing` and names
+them when they are not. Nothing in
 `resources/` or `downloads/` is committed; a finished fetch is left alone by the next run,
 and `--force` redoes the whole thing.
 
@@ -183,6 +193,44 @@ because those are the user's work rather than the app's files.
 The build is not code-signed, so Windows SmartScreen warns on the first run and some
 antivirus tools flag unsigned NSIS installers (SPEC.md section 12). Signing belongs to a
 release setup, not to this code. The app icon is still Electron's default.
+
+### Linux AppImage
+
+The same payload, built on Linux:
+
+```bash
+sudo apt install build-essential pkg-config libcairo2-dev libpango1.0-dev
+python3 scripts/fetch_runtimes.py --platform linux
+cd desktop
+npm install
+npm run build:linux    # desktop/dist/manim-made-simple-<version>-linux-x86_64.AppImage
+```
+
+Nothing about the payload changes except the names of its two programs, which is why they are
+placed per platform:
+
+| Path                                                       | What it is                                                                  |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------- |
+| `python/bin/python3`                                       | python-build-standalone with Manim and the backend's dependencies           |
+| `ffmpeg/bin/ffmpeg`                                        | the encoder; `ffplay` and `ffprobe` are left out because nothing reads them  |
+| `backend/`, `ui/`, `scripts/check_env.py`, `app_meta.json` | the app itself, in the sibling layout the backend already resolves from     |
+| `manifest.json`                                            | which build of each runtime was fetched, with its SHA-256                   |
+
+**Cairo and Pango are not carried inside the AppImage.** `pycairo` and `manimpango` are compiled
+against the distribution's own libraries, and `ldd` on the finished modules asks the loader for
+`libcairo.so.2`, `libpango-1.0.so.0`, `libpangocairo-1.0.so.0` and `libpangoft2-1.0.so.0`, plus
+GLib, HarfBuzz, fribidi, libthai, FreeType, Fontconfig and pixman behind them. No extra install
+step covers those, because the shell needs the same files itself: the `manim-made-simple` binary
+inside the AppImage is linked against `libgtk-3.so.0` and exactly those four `libcairo` and
+`libpango` sonames. Anything that can start the window has what Manim asks for, and a
+distribution with no GTK at all, such as a headless server, is not a supported target (SPEC.md
+section 12, risk 1). The bundled interpreter is the self-contained half: `ldd` on it names only
+the loader and glibc's own `libc`, `libm`, `libdl`, `libpthread`, `librt` and `libutil`.
+
+Run it with `./manim-made-simple-<version>-linux-x86_64.AppImage`. On a system without the FUSE2
+libraries, `--appimage-extract-and-run` runs the same payload without a mount. Rendered videos
+land in `~/.config/manim-made-simple/videos`, and removing the AppImage leaves them there. The
+build is not signed, and its icon is still Electron's default.
 
 ## Repository layout
 

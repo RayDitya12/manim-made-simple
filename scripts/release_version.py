@@ -112,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         version = check(args.root, args.tag)
     except TagError as error:
-        print(f"tag_not_a_version: {error}", file=sys.stderr)
+        print(f"tag_not_releasable: {error}", file=sys.stderr)
         return 2
     except VersionMismatch as error:
         print(

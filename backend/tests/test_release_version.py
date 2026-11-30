@@ -3,8 +3,8 @@
 The release workflow trusts this script to be the gate between a hand-written tag and an
 hour of installer building, so the interesting cases are the shapes a tag can have and the
 drift a committed file can be in. The tree under test is a copy this module writes, except in
-the last test, which checks the repository itself: that one is the guard against the real
-files disagreeing with each other, which is the mistake the script exists to catch.
+the test that reads the repository itself: that one is the guard against the real files
+disagreeing with each other, which is the mistake the script exists to catch.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ import pytest
 from scripts import release_version
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+PLACEHOLDER = release_version.PLACEHOLDER_VERSION
 
 
 def write_tree(
@@ -124,15 +125,27 @@ def test_main_stamps_the_outputs_the_release_job_builds_its_title_from(
 
 
 @pytest.mark.parametrize(
-    ("tag", "code"),
-    [("v0.1.0", 1), ("not-a-tag", 2)],
+    ("tag", "code", "label"),
+    [("v0.1.0", 1, "version_mismatch"), ("not-a-tag", 2, "tag_not_releasable")],
 )
 def test_main_reports_which_kind_of_refusal_happened(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     tag: str,
     code: int,
+    label: str,
 ) -> None:
     tree = write_tree(tmp_path, "0.2.0")
     assert release_version.main([tag, "--root", str(tree)]) == code
-    assert capsys.readouterr().out == ""
+    captured = capsys.readouterr()
+    assert captured.out == "", "a refused tag gives the release job nothing to build a title from"
+    assert captured.err.startswith(label)
+
+
+def test_main_refuses_the_placeholder_before_the_tree_is_ever_compared(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    tree = write_tree(tmp_path, PLACEHOLDER)
+    assert release_version.main([f"v{PLACEHOLDER}", "--root", str(tree)]) == 2
+    assert "placeholder" in capsys.readouterr().err

@@ -161,7 +161,7 @@ Behavior:
 - Only fonts under the SIL Open Font License (OFL) or similarly permissive licenses may be bundled. Keep each font's license text in `backend/fonts/LICENSES/`.
 - Initial whitelist (verify license of each file before adding): Inter, Poppins, Montserrat, Roboto, Playfair Display, Bebas Neue, Fira Code.
 - Font registration with Manim differs by OS. **Verify on Windows and Linux** that a bundled font really renders. Do not assume `register_font` works everywhere. If it does not, use an OS-appropriate fallback and document it.
-- App license: **undecided** (see open decisions). Do not add a LICENSE file until the owner decides.
+- App license: **MIT** (owner decision, 2026-12-01; the `LICENSE` file in the repo root). Bundled fonts keep their own OFL licenses (section 9 rules above), and each bundled runtime keeps its own license, listed in the README.
 - Dependencies: record the license of every new dependency in the PR description.
 
 ## 10. Security
@@ -192,8 +192,8 @@ The app runs locally, but it still treats all input as untrusted.
 
 ## 13. Open decisions (owner decides, agent must ask)
 
-1. App license (MIT, Apache-2.0, or AGPL-3.0). AGPL would stop others from turning the project into a closed online service.
+1. ~~App license~~ decided 2026-12-01: MIT.
 2. Which GitHub account or organization owns the repository.
 3. Whether to add a donation link (GitHub Sponsors / Ko-fi / Saweria) to the README.
 
-Already decided: the name is Manim Made Simple, and the UI is English + Indonesian following the system language.
+Already decided: the name is Manim Made Simple, the UI is English + Indonesian following the system language, and the app license is MIT.

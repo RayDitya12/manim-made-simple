@@ -4,15 +4,108 @@ Create animated text videos in Manim style, no coding needed.
 
 An open-source desktop app (Electron + FastAPI + Manim Community Edition) for
 non-technical users: fill in a form, press Generate, watch the video, tweak,
-download. Runs fully offline on your machine.
+download. Runs fully offline on your machine. The interface is available in
+English and Indonesian and follows your system language.
 
 This project is independent. It is not affiliated with or endorsed by the
 Manim Community, Grant Sanderson, or 3Blue1Brown.
 
-## Status
+![The app window: settings form on the left, video preview on the right](docs/screenshots/readme-01-ui-en.png)
 
-Early development. See `SPEC.md` for the product specification and
-`ROADMAP.md` for the build order.
+## Download and install
+
+Installers for every release live on the
+[releases page](https://github.com/RayDitya12/manim-made-simple/releases/latest).
+The app carries its own Python, FFmpeg, and fonts, so the machine it installs on
+needs neither, and nothing leaves your computer afterwards. The files are large
+(roughly 300 to 380 MB) because of those bundled runtimes; that is accepted
+[SPEC.md section 12](SPEC.md).
+
+### Windows 10/11 x64 (official)
+
+1. Download `manim-made-simple-<version>-win-x64.exe` from the latest release.
+2. Run it. The install is per-user (`%LOCALAPPDATA%\Programs\Manim Made Simple`)
+   and needs no administrator rights.
+3. Start **Manim Made Simple** from the Start menu. The first screen is a
+   self-check that names the Python, Manim, and FFmpeg versions the app really runs.
+
+The installer is not code-signed, so Windows SmartScreen shows a warning on the
+first run ("More info" → "Run anyway") and some antivirus tools flag unsigned
+NSIS installers. See [Known issues](#known-issues).
+
+### Linux x64 (official)
+
+1. Download `manim-made-simple-<version>-linux-x86_64.AppImage`.
+2. Make it executable and run it:
+
+   ```bash
+   chmod +x manim-made-simple-<version>-linux-x86_64.AppImage
+   ./manim-made-simple-<version>-linux-x86_64.AppImage
+   ```
+
+The AppImage needs the GTK, Cairo, and Pango libraries your distribution already
+provides for any desktop app; a headless system without them is not a supported
+target. On a system without FUSE2 libraries, run the same file with
+`--appimage-extract-and-run` instead of mounting it.
+
+### macOS (experimental)
+
+macOS builds are unsigned, untested by anyone on a real Mac, and marked
+allowed-to-fail in CI. Treat them as experimental, not as a promise that the
+window opens. There are `.dmg` files for Apple silicon (`-mac-arm64`) and Intel
+(`-mac-x64`).
+
+After copying the app to Applications, macOS will refuse the first launch:
+
+1. Try to open it once; macOS reports it is from an unidentified developer.
+2. Open **System Settings** → **Privacy & Security** and scroll to the message
+   about Manim Made Simple.
+3. Press **Open Anyway**, then confirm. The app opens from then on.
+
+## Using the app
+
+Type your text, pick an animation, font, size, colours, and a background (solid,
+transparent, or a two-colour gradient), then press **Generate preview**. The clip
+plays in the window; tweak anything and render again, or press **Download HD**
+for the 1920x1080, 60 fps file. The **Preset** dropdown fills the form with
+ready-made styles (intro title, lower third, subtitle).
+
+Every finished render is cached on disk, so pressing Generate again with
+unchanged settings returns instantly. **Clear saved videos** empties that cache.
+Videos live in a per-user folder, never next to the installed program:
+
+| OS      | Rendered videos land in                                     |
+| ------- | ----------------------------------------------------------- |
+| Windows | `%APPDATA%\manim-made-simple\videos`                        |
+| Linux   | `~/.config/manim-made-simple/videos`                        |
+| macOS   | `~/Library/Application Support/manim-made-simple/videos`    |
+
+## Known issues
+
+- **Unsigned installers.** Windows SmartScreen warnings and antivirus false
+  positives are possible on the unsigned Windows installer, and macOS blocks the
+  unsigned app until you press "Open Anyway". Code signing is not part of v1.
+- **macOS is unverified.** No one has opened a macOS build on a clean Mac. The
+  payload's `pycairo` is compiled against Homebrew's Cairo by absolute path, so a
+  Mac without Homebrew in `/opt/homebrew` may fail at startup. CI proves the
+  bundled interpreter can render a video on the build machine and nothing more.
+- **Installer size.** Around 300 to 380 MB per platform, because the Python and
+  FFmpeg runtimes are bundled.
+- **Default app icon.** The icon is still Electron's default.
+- **No auto-update.** Grab new versions from the releases page by hand.
+- **Transparent video playback.** Browsers (notably Safari) play WebM-with-alpha
+  inconsistently, so the app previews transparent renders over a checkerboard and
+  offers the file for download.
+
+![Transparent background previewed over the checkerboard](docs/screenshots/transparent-02-checkerboard-en.png)
+
+## Documentation
+
+- [`README.id.md`](README.id.md) — this guide in Bahasa Indonesia
+- [`SPEC.md`](SPEC.md) — the product specification, source of truth for behavior
+- [`ROADMAP.md`](ROADMAP.md) — the build order and what is done
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to run the code and send a pull request
+- [`docs/screenshots/`](docs/screenshots) — UI screenshots taken during development
 
 ## Development setup
 
@@ -320,3 +413,17 @@ or notarised, so the warnings in the sections above apply to everything a releas
 - `desktop/` — Electron shell (added in Phase 6)
 - `scripts/` — runtime fetch and build helpers
 - `.github/workflows/` — CI (Phase 5), the allowed-to-fail macOS build (Phase 8), the release (Phase 9)
+
+## License
+
+The app itself is under the [MIT License](LICENSE). Components it ships with keep their own
+licenses:
+
+- Bundled fonts: SIL Open Font License, each license text in `backend/fonts/LICENSES/`.
+- python-build-standalone: MPL-2.0.
+- FFmpeg builds: GPL-3.0 (on macOS the same GPL binary, taken out of an `imageio-ffmpeg` wheel,
+  a BSD-2-Clause wrapper).
+- Electron and its Chromium: MIT / BSD-style, as shipped by the Electron project.
+
+The Manim name and the Manim Community and 3Blue1Brown brands belong to their respective owners;
+this project uses Manim as a library and is not endorsed by them.

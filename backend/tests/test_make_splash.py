@@ -25,8 +25,10 @@ def test_the_splash_request_is_one_the_backend_accepts() -> None:
     assert validated.animation == "write"
     assert validated.quality == "preview"
     assert validated.background.type == "solid"
-    assert validated.animation_duration + validated.hold_duration <= 2.0, (
-        "a startup clip longer than two seconds is waiting, not greeting"
+    assert validated.animation_duration == 2.0
+    assert validated.hold_duration == 0.2
+    assert validated.animation_duration + validated.hold_duration <= 2.5, (
+        "a startup clip longer than two and a half seconds is waiting, not greeting"
     )
 
 

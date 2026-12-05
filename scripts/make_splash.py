@@ -39,13 +39,14 @@ if str(ROOT) not in sys.path:
 from backend.app import render  # noqa: E402
 from scripts import check_env, smoke_render  # noqa: E402
 
-#: The splash draws the app's own name, three characters, so the Write pass reads as
-#: lettering rather than as waiting.
+#: The splash draws the app's own name, three characters. The owner's release test asked
+#: for the writing itself to carry the clip -- two seconds of letters, a blink of hold --
+#: so the wait that follows happens on the loading skeleton, where it says what it is.
 SPLASH_PARAMS: dict[str, Any] = {
     "text": "Mms",
     "animation": "write",
-    "animation_duration": 1.4,
-    "hold_duration": 0.6,
+    "animation_duration": 2.0,
+    "hold_duration": 0.2,
     "font": "Inter",
     "font_size": 160,
     "background": {"type": "solid", "color": "#000000"},

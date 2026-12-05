@@ -141,6 +141,35 @@
             ></progress>
           </div>
         </form>
+      </section>
+
+      <section class="pane pane--output" aria-labelledby="output-heading">
+        <h2 id="output-heading" data-i18n="output.heading"></h2>
+        <!-- ROADMAP 10.5: the preview, the quality it renders at, and the saved-videos card
+             share this column, and the preview block is sticky, so the clip stays on screen
+             while the form beside it scrolls. -->
+        <div class="preview">
+          <!-- The slate the video is drawn on: the background and text color that were picked,
+               at the shape the chosen quality produces, or the checkerboard when the background
+               is transparent (ROADMAP 4.1). Decorative, because `app.js` fills it
+               with the user's own text and `aria-hidden` keeps that out of the reading order. -->
+          <div class="frame" id="preview-frame" aria-hidden="true">
+            <p class="frame-text" id="preview-frame-text"></p>
+          </div>
+          <p class="frame-meta" id="preview-meta"></p>
+          <!-- The accessible name is the visible heading of this pane. -->
+          <video
+            id="player"
+            controls
+            aria-labelledby="output-heading"
+            width="854"
+            height="480"
+            hidden
+          ></video>
+        </div>
+
+        <!-- `buildForm()` puts the quality row here, beside the preview it sizes. -->
+        <div id="output-fields" class="fields"></div>
 
         <!-- ROADMAP 6.5: the videos this app keeps on this computer, and the way to stop
              keeping them. The card opens with the form, because a clear is only worth
@@ -161,27 +190,6 @@
             data-i18n-title="action.clear_cache_title"
           ></button>
         </section>
-      </section>
-
-      <section class="pane pane--output" aria-labelledby="output-heading">
-        <h2 id="output-heading" data-i18n="output.heading"></h2>
-        <!-- The slate the video is drawn on: the background and text color that were picked,
-             at the shape the chosen quality produces, or the checkerboard when the background
-             is transparent (ROADMAP 4.1). Decorative, because `app.js` fills it
-             with the user's own text and `aria-hidden` keeps that out of the reading order. -->
-        <div class="frame" id="preview-frame" aria-hidden="true">
-          <p class="frame-text" id="preview-frame-text"></p>
-        </div>
-        <p class="frame-meta" id="preview-meta"></p>
-        <!-- The accessible name is the visible heading of this pane. -->
-        <video
-          id="player"
-          controls
-          aria-labelledby="output-heading"
-          width="854"
-          height="480"
-          hidden
-        ></video>
       </section>
     </main>
   </body>

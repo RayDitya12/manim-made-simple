@@ -154,8 +154,10 @@ const ROWS = [
   },
   { fields: ["text_color", "outline_color", "outline_width"] },
   { fields: ["background_type", "background_color", "background_color2"] },
-  { fields: ["quality"] },
 ];
+
+// ROADMAP 10.5: quality belongs beside the preview it sizes, in the output pane.
+const ROWS_OUTPUT = [{ fields: ["quality"] }];
 
 /** The ids in the markup this script drives, mapped to the name used below. */
 const ELEMENT_IDS = {
@@ -166,6 +168,7 @@ const ELEMENT_IDS = {
   status: "job-status",
   settings: "settings",
   fields: "fields",
+  outputFields: "output-fields",
   generate: "generate",
   download: "download-hd",
   cancel: "cancel",
@@ -504,6 +507,7 @@ function buildRow(row) {
 
 function buildForm() {
   view.fields.replaceChildren(...ROWS.map(buildRow));
+  view.outputFields.replaceChildren(...ROWS_OUTPUT.map(buildRow));
   for (const name of [
     "text",
     "text_color",
@@ -729,7 +733,10 @@ function renderCheck() {
   const problem = health.error;
   view.checkNote.hidden = problem === null || problem === undefined;
   view.checkNote.textContent = view.checkNote.hidden ? "" : errorText(problem);
-  view.check.hidden = false;
+  // ROADMAP 10.5: a healthy machine has nothing to report, and the panel was the tallest
+  // permanent guest in the form. It opens only when something is missing; a recheck that
+  // finds everything says so on the polite status line instead.
+  view.check.hidden = problem === null || problem === undefined;
 }
 
 /** Ask this backend what it can run here. Called without waiting: the panel is a report, not a

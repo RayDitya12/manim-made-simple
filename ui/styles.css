@@ -163,6 +163,16 @@ body {
   .layout {
     grid-template-columns: minmax(20rem, 27rem) 1fr;
   }
+
+  /* ROADMAP 10.5: the whole output column follows the scroll while the form beside it is
+     longer than the window, so the clip, its quality and the saved-videos card stay on
+     screen. A grid item with `align-items: start` is exactly as tall as its content, which
+     is what the sticky element needs to stay inside. */
+  .pane--output {
+    align-self: start;
+    position: sticky;
+    top: var(--gap-pane);
+  }
 }
 
 .pane {
@@ -565,6 +575,13 @@ button:disabled {
   --preview-background: #000000;
   --preview-color: #ffffff;
   --preview-ratio: 16 / 9;
+  gap: 0.75rem;
+}
+
+/* The preview block groups the slate, its meta line and the player, which sit closer to
+   each other than to the quality row and the storage card below them (ROADMAP 10.5). */
+.preview {
+  display: grid;
   gap: 0.75rem;
 }
 

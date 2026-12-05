@@ -108,6 +108,8 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
   Acceptance: the section exists in English and Indonesian, and the commands in it were run for real.
 - [x] **10.4 Language flag in the switcher**: the header shows a small inline-SVG flag (Union Jack / red-white) marking the language actually on screen, toggled by `paintLanguageFlag()` in `app.js`. Emoji flags were rejected because Windows does not render them.
   Acceptance: the flag changes with the locale, is `aria-hidden` decoration beside the labelled select, and a markup-contract test pins it.
+- [x] **10.5 Output column, sticky**: the quality row and the saved-videos card moved from the form column into the output pane under the preview, and on wide screens the whole output column is sticky so the clip follows the scroll instead of being left behind. The "Ready to render?" self-check now opens only when `/api/health` reports a problem; a healthy machine shows nothing, and a recheck says the good news on the status line.
+  Acceptance: contract tests pin the new column contents, the sticky rule, and the conditional self-check; the order was verified in a real browser.
 
 ## Later ideas (not scheduled)
 

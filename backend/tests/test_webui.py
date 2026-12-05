@@ -1725,6 +1725,58 @@ def test_the_storage_card_holds_one_action_under_its_own_heading(html: str) -> N
     assert body.count("<button") == 1, "the card offers one action, not a settings panel"
 
 
+# ------------------------------------------------------------- the output column (10.5)
+
+
+def test_the_output_column_holds_the_preview_the_quality_and_the_storage(html: str) -> None:
+    """ROADMAP 10.5: everything about the video itself lives in the right column -- the preview,
+    the quality it renders at, and the saved-videos card -- so the form column stops being the
+    only tall one and the space under the preview is filled with the things that belong there."""
+    output = html.index('class="pane pane--output"')
+    for marker in (
+        'id="preview-frame"',
+        'id="player"',
+        'id="output-fields"',
+        'id="storage"',
+    ):
+        assert html.index(marker) > output, marker
+    assert html.index('id="output-fields"') < html.index('id="storage"')
+
+
+def test_the_quality_row_is_built_into_the_output_column() -> None:
+    """The quality select keeps the same builder, but lands beside the preview it sizes."""
+    source = app_source()
+    assert 'const ROWS_OUTPUT = [{ fields: ["quality"] }];' in source
+    assert "view.outputFields.replaceChildren(...ROWS_OUTPUT.map(buildRow));" in source
+    assert 'outputFields: "output-fields",' in source
+    assert '"quality"' not in source.split("const ROWS = [", 1)[1].split("];", 1)[0]
+
+
+def test_the_output_column_follows_the_scroll() -> None:
+    """ROADMAP 10.5: the complaint was the long scroll leaving the clip behind, so the whole
+    output column is sticky on wide screens, and the narrow single-column layout keeps the
+    plain flow."""
+    css = style_source()
+    wide = re.search(
+        r"@media \(min-width: 60rem\) \{.*?\.pane--output \{([^}]*)\}", css, flags=re.S
+    )
+    assert wide is not None
+    assert "position: sticky" in wide.group(1)
+    assert "top:" in wide.group(1)
+    assert not re.search(r"\.preview \{[^}]*position: sticky", css)
+
+
+def test_the_self_check_opens_only_when_something_is_missing() -> None:
+    """ROADMAP 10.5: a healthy machine has nothing to report, and the panel was the tallest
+    permanent guest in the form. It stays closed until `/api/health` answers with a problem;
+    a recheck that finds everything says so on the polite status line, which the recheck
+    already does."""
+    source = app_source()
+    body = source.split("function renderCheck() {", 1)[1].split("\n}", 1)[0]
+    assert "view.check.hidden = problem === null || problem === undefined;" in body
+    assert "view.check.hidden = false;" not in body
+
+
 def test_the_clear_action_reports_the_number_it_was_given() -> None:
     """The count the user reads is the backend's, not a list the page counted for itself, and the
     player releases the file being deleted instead of stalling on it."""

@@ -161,6 +161,7 @@ const ROWS = [
 const ELEMENT_IDS = {
   appName: "app-name",
   language: "language",
+  languageFlag: "language-flag",
   languageLabel: "language-label",
   status: "job-status",
   settings: "settings",
@@ -544,7 +545,19 @@ function buildLanguage() {
     select.append(entry);
   }
   select.value = locale();
+  paintLanguageFlag();
   select.addEventListener("change", () => switchLocale(select.value));
+}
+
+/**
+ * Show the flag of the language on screen (ROADMAP 10.4). The two drawings live in
+ * `index.html` hidden; this only flips which one is visible, so the markup never
+ * carries language-dependent copy and the flag cannot disagree with the select.
+ */
+function paintLanguageFlag() {
+  for (const flag of view.languageFlag.children) {
+    flag.toggleAttribute("hidden", flag.dataset.locale !== locale());
+  }
 }
 
 /**
@@ -835,6 +848,7 @@ async function switchLocale(requested) {
     renderCheck();
   }
   view.language.value = requested;
+  paintLanguageFlag();
 }
 
 /**

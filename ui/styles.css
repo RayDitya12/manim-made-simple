@@ -116,6 +116,23 @@ body {
   font-size: 0.875rem;
 }
 
+/* The flag of the locale on screen (ROADMAP 10.4): fixed-size slot so the select
+   does not shift when the language changes, and the hidden drawing must not take
+   part in the layout. */
+.language-flag {
+  display: flex;
+  align-items: center;
+  inline-size: 20px;
+}
+
+.language-flag [hidden] {
+  display: none;
+}
+
+.language-flag svg {
+  border-radius: 2px;
+}
+
 .language select {
   min-inline-size: 8rem;
   min-block-size: 2rem;

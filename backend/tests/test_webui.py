@@ -1437,6 +1437,18 @@ def test_the_language_picker_is_an_option_list_with_a_label(html: str) -> None:
     assert label is not None
 
 
+def test_the_picker_carries_a_flag_of_the_language_on_screen(html: str) -> None:
+    """ROADMAP 10.4: emoji flags do not render on Windows, so the two drawings are inline SVG
+    marked decorative, and `app.js` shows only the one matching the locale on screen."""
+    wrapper = re.search(r'<span[^>]*id="language-flag"[^>]*aria-hidden="true">', html)
+    assert wrapper is not None
+    for code in ("en", "id"):
+        assert re.search(rf'<svg[^>]*data-locale="{code}"[^>]*hidden', html), code
+    source = app_source()
+    assert "function paintLanguageFlag()" in source
+    assert "flag.dataset.locale !== locale()" in source
+
+
 def test_the_picker_names_each_language_in_its_own_words(
     locales: dict[str, dict[str, str]],
 ) -> None:

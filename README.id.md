@@ -87,6 +87,32 @@ sebelah program yang terpasang:
 | Linux   | `~/.config/manim-made-simple/videos`                             |
 | macOS   | `~/Library/Application Support/manim-made-simple/videos`         |
 
+## Jalankan di browser
+
+Installer bukan satu-satunya cara. Aplikasi ini juga bisa dijalankan langsung
+dari hasil clone repositori ini dan dibuka di browser biasa, hanya di komputer
+Anda sendiri:
+
+```bash
+git clone https://github.com/RayDitya12/manim-made-simple.git
+cd manim-made-simple
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+# source .venv/bin/activate     # Linux/macOS
+pip install -r requirements.txt
+python -m backend.app.main
+```
+
+Lalu buka `http://127.0.0.1:8000/` di browser. Antarmukanya sama persis dengan
+aplikasi desktop — formulir, pemutar, dan video tersimpan yang sama — dan
+servernya hanya mendengarkan `127.0.0.1`, jadi tidak ada apa pun yang keluar
+dari mesin Anda. Butuh Python 3.11 atau lebih baru; `ffmpeg` di `PATH` akan
+dipakai kalau ada, dan aplikasi memakai encoder bawaannya kalau tidak ada. Di
+Linux, langkah instalasi mengompilasi dua paket, jadi header yang terdaftar di
+[Persiapan pengembangan](#persiapan-pengembangan) harus sudah terpasang dulu.
+Bedanya dengan installer: server Anda jalankan dan hentikan sendiri, dan
+pembaruan cukup `git pull`, bukan unduhan baru.
+
 ## Masalah yang diketahui
 
 - **Installer tidak bertanda.** Peringatan Windows SmartScreen dan positif palsu

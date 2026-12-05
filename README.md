@@ -82,6 +82,31 @@ Videos live in a per-user folder, never next to the installed program:
 | Linux   | `~/.config/manim-made-simple/videos`                        |
 | macOS   | `~/Library/Application Support/manim-made-simple/videos`    |
 
+## Run it in your browser
+
+The installer is not the only way. The app also runs straight from a clone of
+this repository and opens in a normal browser, on your own machine only:
+
+```bash
+git clone https://github.com/RayDitya12/manim-made-simple.git
+cd manim-made-simple
+python -m venv .venv
+.venv\Scripts\activate          # Windows
+# source .venv/bin/activate     # Linux/macOS
+pip install -r requirements.txt
+python -m backend.app.main
+```
+
+Then open `http://127.0.0.1:8000/` in a browser. It is the same interface as
+the desktop app — same form, same player, same saved videos — and the server
+only listens on `127.0.0.1`, so nothing leaves the machine. You need Python
+3.11 or newer; an `ffmpeg` on the `PATH` is used when present, and the app
+falls back to its own encoder when it is not. On Linux the install step
+compiles two packages, so the headers listed in
+[Development setup](#development-setup) have to be there first. The difference
+from the installer: you start and stop the server yourself, and updating is a
+`git pull` instead of a new download.
+
 ## Known issues
 
 - **Unsigned installers.** Windows SmartScreen warnings and antivirus false

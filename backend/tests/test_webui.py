@@ -528,7 +528,8 @@ def test_a_numeric_step_reaches_the_top_of_the_advertised_range(field: str) -> N
     step = float(step_match.group(1))
     limits = api_main.options_payload()["limits"][field]
     span = float(limits["max"]) - float(limits["min"])
-    assert span % step == pytest.approx(0.0, abs=1e-9), field
+    ticks = span / step
+    assert abs(ticks - round(ticks)) < 1e-9, f"{field}: step {step} does not divide {span}"
 
 
 def test_the_slider_takes_its_name_from_the_visible_label() -> None:

@@ -114,6 +114,8 @@ All endpoints are under `/api`, bound to `127.0.0.1` only.
 | `GET /api/jobs/{job_id}` | Poll status | `{job_id, status: queued\|running\|done\|failed, video_url, error}`; unused keys are `null` |
 | `GET /api/videos/{name}` | Serve a rendered file | video bytes; `?download=1` sets `Content-Disposition: attachment` |
 | `POST /api/cache/clear` | Delete the cached videos | `200 {removed}`: how many files went; `500 {code: cache_clear_failed}` when the folder cannot be read |
+| `GET /api/settings` | Read the remembered interface document | `200 {settings}`: the stored object, or `null` before the first save |
+| `PUT /api/settings` | Store the remembered interface document | `200 {settings}`: what was written; `422 {code: settings_not_json \| settings_invalid}` |
 
 Behavior:
 
@@ -146,10 +148,10 @@ Behavior:
 - After a render finishes, play the video inline with standard controls and keep all settings so the user can tweak and render again.
 - Show a progress message, not a fake percentage (render progress is not reliably known).
 - Show friendly errors with a "Try again" action.
-- Remember the last settings in `localStorage` (inside Electron this is fine).
+- Remember the last settings and the chosen language in `settings.json` inside the data directory, reached through `GET`/`PUT /api/settings`. Not in `localStorage`: the desktop shell serves the interface from a fresh random loopback port on every launch, and browser storage is keyed per origin including the port, so a remembered value there never survives a restart of the installed app. The stored document holds only `locale` and `params`; a write that fails validation is refused with `settings_invalid`, and a file that cannot be read back simply means no memory.
 - Accessibility: keyboard navigable, visible focus, labels on every control, color contrast checked, respects `prefers-reduced-motion` and `prefers-color-scheme`.
 - **Languages: English (`en`) and Indonesian (`id`).** The UI language follows the system language by default. Inside Electron, read `app.getLocale()` in the main process and pass it to the UI through the preload script. In a plain browser, use `navigator.languages`. Any locale starting with `id` selects Indonesian; everything else falls back to English.
-- A small language switcher lets the user override the automatic choice. The override is remembered in `localStorage`.
+- A small language switcher lets the user override the automatic choice. The override is remembered in the same `settings.json` document as the last settings.
 - All visible text (labels, buttons, tooltips, errors, About screen, page title) comes from `ui/locales/en.json` and `ui/locales/id.json` through `ui/i18n.js`. No hard-coded visible strings in HTML or JS. Both files must always contain the same keys, enforced by a test that runs in CI.
 - Use `Intl` APIs for numbers and units. Layouts must tolerate longer Indonesian strings (no fixed-width buttons that clip text).
 - Text the user types for the video is never translated. Indonesian uses Latin script, so every bundled font works for both languages.

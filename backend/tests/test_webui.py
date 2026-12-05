@@ -340,12 +340,14 @@ def test_the_scripts_only_name_endpoints_the_backend_serves(app: Any) -> None:
         '"/api/jobs/"',
         '"/api/videos/"',
         '"/api/cache/clear"',
+        '"/api/settings"',
     } == literals
     routes = {getattr(route, "path", "") for route in app.routes}
     assert "/api/options" in routes
     assert "/api/health" in routes
     assert "/api/render" in routes
     assert "/api/cache/clear" in routes
+    assert "/api/settings" in routes
     assert any(path.startswith("/api/jobs/") for path in routes)
     assert any(path.startswith("/api/videos/") for path in routes)
 
@@ -479,8 +481,11 @@ STATUS_KEYS = (
     "status.clear_failed",
 )
 
-#: A storage call may only be made where a refusal is caught, since a private window throws.
-GUARDED_STORAGE = re.compile(r"try \{\n\s+(?:\w+ = )?localStorage\.(setItem|getItem)\(")
+#: Any touch of browser storage. The interface memory lives in the data directory behind
+#: /api/settings instead: the desktop shell serves this page from a fresh random port every
+#: launch, and localStorage is keyed by origin including the port, so it was empty on every
+#: restart of the installed app.
+STORAGE_TOUCH = re.compile(r"localStorage|sessionStorage|indexedDB")
 
 
 def app_source() -> str:
@@ -618,22 +623,25 @@ def test_every_button_is_empty_and_named_by_a_locale_key(html: str, tag: str) ->
         assert 'type="button"' in markup
 
 
-def test_the_settings_are_remembered_under_the_name_from_app_meta() -> None:
-    """SPEC.md section 8 asks for the last settings; the key keeps the app's own slug so the
-    name still has one owner (SPEC.md section 3)."""
+def test_the_settings_are_remembered_through_the_backend() -> None:
+    """SPEC.md section 8 asks for the last settings; they travel to /api/settings so the
+    memory lives in the data directory instead of a per-port browser storage."""
     source = app_source()
-    assert "${options?.app.slug" in source
+    assert 'settings: "/api/settings",' in source
+    assert 'method: "PUT"' in source
     assert "saveSettings();" in source
     assert "restoreSettings();" in source
 
 
-def test_local_storage_is_only_touched_where_a_refusal_is_caught() -> None:
-    assert len(GUARDED_STORAGE.findall(app_source())) == 2
+def test_no_browser_storage_is_touched_anywhere_in_the_interface() -> None:
+    for name in ("app.js", "i18n.js"):
+        source = (REPO_ROOT / "ui" / name).read_text(encoding="utf-8")
+        assert not STORAGE_TOUCH.search(source), name
 
 
 def test_a_remembered_value_is_used_only_if_the_options_still_allow_it() -> None:
-    """Local storage is not trusted: an older version, an edited file, or a limit that has
-    since moved must not push an unusable value into a render request."""
+    """The stored document is not trusted: an older version, an edited file, or a limit
+    that has since moved must not push an unusable value into a render request."""
     source = app_source()
     assert "allowedValue(name, value)" in source
     assert "stored.background ?? {}" in source
@@ -1102,6 +1110,7 @@ ERROR_SOURCES = (
     Path("backend/app/jobs.py"),
     Path("backend/app/security.py"),
     Path("backend/app/webui.py"),
+    Path("backend/app/settings.py"),
 )
 
 #: The codes `app.js` invents for a failure that never reached the backend, and the fallback key
@@ -1169,6 +1178,7 @@ def backend_error_codes() -> set[str]:
         r"VideoError\(\s*\"([a-z_]+)\"",
         r"RenderError\(\s*\"([a-z_]+)\"",
         r"RenderParamsError\(\s*\"([a-z_]+)\"",
+        r"SettingsError\(\s*\"([a-z_]+)\"",
         r"_fail\(\s*job,\s*\"([a-z_]+)\"",
         r"_failure\(\s*destination_dir,\s*stem,\s*outcome\.output,\s*\"([a-z_]+)\"",
     )
@@ -1468,9 +1478,9 @@ def test_the_chosen_language_is_remembered_and_shown_as_the_truth() -> None:
     """The override survives a reload, and the select reports the locale on screen, which may have
     been decided by the system rather than by the user."""
     source = app_source()
-    assert 'const LOCALE_SUFFIX = "locale.v1";' in source
-    assert "writeStoredString(localeKey(), requested);" in source
-    assert "const stored = readStoredString(localeKey());" in source
+    assert "remember({ locale: requested });" in source
+    assert 'typeof remembered?.locale === "string"' in source
+    assert "await loadRemembered();" in source
     assert "select.value = locale();" in source
 
 

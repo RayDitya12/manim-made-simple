@@ -28,6 +28,12 @@ Endpoints so far:
     SPEC.md section 6 asks for this action; the render logs stay, so a failed render is still
     explainable after the cache is cleared.
 
+``GET /api/settings`` and ``PUT /api/settings``
+    Read and store the interface memory (chosen language, last settings) as one document in
+    the data directory (SPEC.md section 8). localStorage cannot hold it: the desktop shell
+    serves the UI from a fresh random port every launch, which the browser reads as a
+    different site every time.
+
 The ``/api`` routes above are the whole API. Alongside them the app also serves the
 interface itself (ROADMAP 3.1, :mod:`backend.app.webui`), so stage one of SPEC.md section 4
 is a single command and one browser tab.
@@ -59,7 +65,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
-from backend.app import app_meta, cache, data_dir, jobs, security, videos, webui
+from backend.app import app_meta, cache, data_dir, jobs, security, settings, videos, webui
 from backend.app.models import (
     ANIMATIONS,
     FONTS,
@@ -349,6 +355,46 @@ def create_app(job_queue: jobs.JobQueue | None = None) -> FastAPI:
             return _error_response(500, exc.code, exc.message, exc.params)
         logger.info("cleared %d cached video(s)", len(removed))
         return JSONResponse(status_code=200, content={"removed": len(removed)})
+
+    @app.get("/api/settings")
+    def get_settings() -> dict[str, Any]:
+        """The remembered document, or ``{"settings": null}`` the first time around.
+
+        The data directory is resolved per request, exactly as the video routes resolve
+        their cache folder, so a process that starts before ``MTS_DATA_DIR`` means anything
+        still answers correctly later.
+        """
+        return {"settings": settings.load()}
+
+    @app.put("/api/settings")
+    async def put_settings(request: Request) -> JSONResponse:
+        """Store one settings document, refusing anything this app cannot remember.
+
+        The body is size-capped before it is parsed -- a request is external input, and
+        reading an endless stream into memory to then reject it is not validation. What
+        survives is the strict path of :func:`backend.app.settings.save`: known keys only,
+        a known locale, and parameters that pass the same schema a render must pass.
+        """
+        raw = await request.body()
+        if len(raw) > settings.MAX_DOCUMENT_BYTES:
+            return _error_response(
+                422,
+                "settings_invalid",
+                "the settings document is too large.",
+            )
+        try:
+            candidate = json.loads(raw.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return _error_response(
+                422,
+                "settings_not_json",
+                "the request body must be a JSON object.",
+            )
+        try:
+            saved = settings.save(candidate)
+        except settings.SettingsError as exc:
+            return _error_response(422, exc.code, exc.message)
+        return JSONResponse(status_code=200, content={"settings": saved})
 
     @app.api_route("/api/videos/{requested_path:path}", methods=["GET", "HEAD"])
     def video_name_with_slashes(requested_path: str) -> JSONResponse:

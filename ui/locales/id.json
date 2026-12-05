@@ -78,6 +78,8 @@
   "error.render_failed": "Video tidak bisa dirender",
   "error.render_timeout": "Render terlalu lama dan dihentikan",
   "error.render_output_missing": "Render selesai tetapi file videonya tidak ada. Coba lagi, dan cek log aplikasi kalau ini terulang.",
+  "error.settings_invalid": "Pengaturan tidak bisa disimpan. Aplikasi akan mencoba lagi setelah render berikutnya.",
+  "error.settings_not_json": "Pengaturan tidak bisa disimpan karena catatan yang dikirimnya tidak terbaca. Aplikasi akan mencoba lagi setelah render berikutnya.",
   "error.manim_missing": "Manim tidak terpasang di sini, jadi tidak ada yang bisa dirender",
   "error.ffmpeg_missing": "FFmpeg tidak ditemukan di sini, jadi tidak ada yang bisa dikodekan",
   "error.cache_key_invalid": "Aplikasi ini tidak bisa memberi nama render itu, jadi tidak ada yang dimulai. Coba lagi.",

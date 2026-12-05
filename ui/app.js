@@ -114,14 +114,14 @@ const CONTROLS = {
   animation_duration: {
     kind: "slider",
     limit: "animation_duration",
-    step: 0.5,
+    step: 0.1,
     unit: "seconds",
     hint: "hint.seconds",
   },
   hold_duration: {
     kind: "slider",
     limit: "hold_duration",
-    step: 0.5,
+    step: 0.1,
     unit: "seconds",
     hint: "hint.seconds",
   },
@@ -130,7 +130,7 @@ const CONTROLS = {
   outline_width: {
     kind: "slider",
     limit: "outline_width",
-    step: 0.5,
+    step: 0.1,
     unit: null,
     hint: "hint.number",
   },

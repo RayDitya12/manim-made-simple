@@ -39,6 +39,7 @@ const ENDPOINTS = {
   job: "/api/jobs/",
   video: "/api/videos/",
   clearCache: "/api/cache/clear",
+  settings: "/api/settings",
 };
 
 /** The quality `Download HD` asks for whatever the Quality dropdown shows (SPEC.md section 8). */
@@ -59,15 +60,6 @@ const DOWNLOAD_QUERY = "?download=1";
 /** The ready-made style documents the picker offers (ROADMAP 4.3). A static file, like the
  *  locale files, because a preset is copy-adjacent data the UI reads and never the backend. */
 const PRESETS_ENDPOINT = "/presets.json";
-
-/** Where the last settings are remembered, under the slug the options endpoint reports so the
- *  name still lives in one place (SPEC.md section 3). Bump the suffix when a stored document
- *  can no longer be restored as it is. */
-const SETTINGS_SUFFIX = "settings.v1";
-
-/** Where the chosen language is remembered, beside the settings (SPEC.md section 8). An
- *  override stored here wins over the system locale on every later visit. */
-const LOCALE_SUFFIX = "locale.v1";
 
 /** How often a running job is polled. Render progress is not reliably known, so the UI shows
  *  a status sentence rather than a percentage (SPEC.md section 8). */
@@ -190,6 +182,11 @@ const ELEMENT_IDS = {
 };
 
 let options = null;
+
+/** The last document read from or written to `ENDPOINTS.settings`; `null` when the backend
+ *  has nothing remembered. Kept in sync locally on every write so a second change in the
+ *  same visit does not lose the first while the request is in flight. */
+let remembered = null;
 
 /** The style documents loaded from `PRESETS_ENDPOINT` (ROADMAP 4.3); empty when the file
  *  cannot be read, which leaves the form exactly as it was before presets existed. */
@@ -831,7 +828,7 @@ async function switchLocale(requested) {
     view.language.value = locale();
     return;
   }
-  writeStoredString(localeKey(), requested);
+  remember({ locale: requested });
   const values = currentFormValues();
   const wasFormVisible = !view.settings.hidden;
   await loadLocale(requested);
@@ -860,11 +857,12 @@ async function switchLocale(requested) {
 }
 
 /**
- * The locale this visit opens in: the remembered override when storage holds one this app
- * offers, otherwise the language the system reports (SPEC.md section 8).
+ * The locale this visit opens in: the remembered override when the document holds one this
+ * app offers, otherwise the language the system reports (SPEC.md section 8).
  */
 function openingLocale() {
-  const stored = readStoredString(localeKey());
+  const stored =
+    typeof remembered?.locale === "string" ? remembered.locale : null;
   if (stored !== null && Object.hasOwn(NATIVE_NAMES, stored)) {
     return stored;
   }
@@ -977,58 +975,43 @@ function paramsFor(action) {
   return action === "hd" ? { ...params, quality: HD_QUALITY } : params;
 }
 
-/** One remembered string, or `null` when storage holds nothing usable. What sits in local
- *  storage is not trusted: another program, an older version, or an edited file can put
- *  anything there, and a private window can refuse the read outright. */
-function readStoredString(key) {
-  let text = null;
+/** Read the remembered document, once, at boot. A backend that cannot answer, or answers
+ *  with nothing usable, leaves `remembered` at `null`: the visit simply starts on the
+ *  defaults, which is the same outcome as a first install. */
+async function loadRemembered() {
   try {
-    text = localStorage.getItem(key);
+    const answer = await requestJson(ENDPOINTS.settings);
+    const doc = answer?.settings;
+    remembered = doc && typeof doc === "object" ? doc : null;
   } catch {
-    return null;
-  }
-  return typeof text === "string" && text !== "" ? text : null;
-}
-
-function writeStoredString(key, value) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Storage the browser refuses, for instance in a private window, only costs the memory.
+    remembered = null;
   }
 }
 
-function storageKey(suffix) {
-  // The slug comes from the options endpoint so the app's name still has one owner
-  // (SPEC.md section 3); the fallback covers a value stored before options were read.
-  return `${options?.app.slug ?? "manim-made-simple"}.${suffix}`;
-}
-
-function localeKey() {
-  return storageKey(LOCALE_SUFFIX);
+/** Merge one part into the remembered document and hand the whole thing to the backend
+ *  (SPEC.md section 8). The merge is applied to the local copy first so a language switch
+ *  and a saved render in the same visit cannot overwrite each other mid-flight; the write
+ *  itself is fire-and-forget -- a memory the machine refuses costs the user nothing they
+ *  can see, and the next accepted render asks again. */
+function remember(update) {
+  remembered = { ...(remembered ?? {}), ...update };
+  void requestJson(ENDPOINTS.settings, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(remembered),
+  }).catch(() => {});
 }
 
 /** Remember the settings that were just accepted (SPEC.md section 8). Saving happens after the
- *  backend has validated the request, so only a set of values that can render comes back. */
+ *  backend has validated the request, so only a set of values that can render is ever sent. */
 function saveSettings() {
-  writeStoredString(
-    storageKey(SETTINGS_SUFFIX),
-    JSON.stringify(currentParams()),
-  );
+  remember({ params: currentParams() });
 }
 
-/** The stored document, or `null`. */
+/** The stored parameters document, or `null`. The backend already passed them through the
+ *  render schema; `allowedValue` still checks each one against the live options. */
 function storedParams() {
-  const text = readStoredString(storageKey(SETTINGS_SUFFIX));
-  if (text === null) {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(text);
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch {
-    return null;
-  }
+  return remembered?.params ?? null;
 }
 
 /** The value one control may hold, or `null` to leave the default in place. Every rule is the
@@ -1326,9 +1309,6 @@ function cacheElements() {
 async function boot() {
   cacheElements();
 
-  // Options first, then the language: the remembered override lives under the app's own
-  // slug, which only this endpoint names. Nothing is on screen yet, so the extra wait
-  // shows no English first.
   let failure = null;
   try {
     options = await requestJson(ENDPOINTS.options);
@@ -1336,10 +1316,14 @@ async function boot() {
     failure = caught.api ?? { code: "unexpected", params: {} };
   }
 
-  // The language is chosen only now, because the remembered override lives under the app's own
-  // slug and the slug arrives with the options. Nothing is on screen yet either way, so the wait
-  // shows no English first, and a locale file that cannot be read leaves the visit on the empty
-  // English default rather than on half-translated copy.
+  // The remembered document is read here, between the options and the first paint, because
+  // the language on screen has to come from it (SPEC.md section 8). Nothing is visible yet,
+  // so the extra round trip on loopback shows no half-translated frame, and a backend with
+  // nothing remembered leaves the visit on the system language exactly as a first install.
+  if (failure === null) {
+    await loadRemembered();
+  }
+
   if (failure !== null) {
     await tryLocale(DEFAULT_LOCALE);
     applyText(document);

@@ -78,6 +78,8 @@
   "error.render_failed": "The video could not be rendered",
   "error.render_timeout": "The render took too long and was stopped",
   "error.render_output_missing": "The render finished but left no video file. Try again, and check the app's log if it repeats.",
+  "error.settings_invalid": "The settings could not be remembered. The app will try again after the next render.",
+  "error.settings_not_json": "The settings could not be remembered because the note sent with them could not be read. The app will try again after the next render.",
   "error.manim_missing": "Manim is not installed here, so nothing can be rendered",
   "error.ffmpeg_missing": "No FFmpeg was found here, so nothing can be encoded",
   "error.cache_key_invalid": "This app could not name that render, so it did not start one. Try again.",

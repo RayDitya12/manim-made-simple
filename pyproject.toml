@@ -1,6 +1,6 @@
 [project]
 name = "manim-made-simple"
-version = "0.1.0-rc3"
+version = "0.1.0-rc4"
 description = "Create animated text videos in Manim style, no coding needed"
 requires-python = ">=3.11"
 

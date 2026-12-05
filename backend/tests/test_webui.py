@@ -1851,3 +1851,44 @@ def test_the_saved_video_copy_is_actually_indonesian(
 ) -> None:
     """The ROADMAP 3.5 guard again, applied to the strings task 6.5 adds."""
     assert locales["id"][key] != locales["en"][key], key
+
+
+# ------------------------------------------------------------- the loading skeleton (10.7)
+
+
+def test_the_settings_column_opens_with_a_skeleton(html: str) -> None:
+    """ROADMAP 10.7: the pane that will hold the form shows its shape first, so the wait
+    for `/api/options` is a page taking form rather than an empty column. It is decoration
+    (`aria-hidden`), it carries no text because the language is not chosen yet, and it is
+    in the document without the `hidden` attribute -- visible from the first paint."""
+    assert 'class="skeleton" id="skeleton" aria-hidden="true"' in html
+    assert html.index('id="skeleton"') < html.index('id="settings"')
+    opener = html.split('<div class="skeleton"', 1)[1].split(">", 1)[0]
+    assert not re.search(r"(?<!aria-)\shidden", opener), opener
+    assert "<p" not in html.split('<div class="skeleton"', 1)[1].split("</div>", 1)[0]
+
+
+def test_the_skeleton_steps_aside_when_the_form_opens_or_fails() -> None:
+    """Two exits, both in `boot()`: the real one hides it as the form appears, and the
+    failure one hides it before the error sentence -- a skeleton pulsing above a dead
+    backend is the exact lie it exists to avoid."""
+    source = app_source()
+    assert 'skeleton: "skeleton",' in source
+    boot = source.split("async function boot()", 1)[1]
+    assert boot.index("view.skeleton.hidden = true;") < boot.index("view.settings.hidden = false;")
+    failure = boot.split("if (failure !== null) {", 1)[1].split("\n  }", 1)[0]
+    assert "view.skeleton.hidden = true;" in failure
+
+
+def test_the_skeleton_mirrors_the_geometry_it_announces() -> None:
+    """A skeleton that measures differently from the real form is a jump, not a promise:
+    the two-up row repeats the `.row` grid, a control block takes the 2.75rem a control
+    really has, and the pulse is the only animation, so the global reduced-motion rule
+    leaves it as calm static shapes."""
+    css = style_source()
+    row = css.split(".skeleton-row {", 1)[1].split("}", 1)[0]
+    assert "repeat(auto-fit, minmax(9rem, 1fr))" in row
+    blocks = re.findall(r"\n\.skeleton-block \{([^}]*)\}", css)
+    assert any("2.75rem" in body for body in blocks)
+    assert "@keyframes skeleton-pulse" in css
+    assert "animation: skeleton-pulse" in css.split(".skeleton-line,\n.skeleton-block {", 1)[1]

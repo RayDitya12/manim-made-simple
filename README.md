@@ -91,7 +91,6 @@ Videos live in a per-user folder, never next to the installed program:
   bundled interpreter can render a video on the build machine and nothing more.
 - **Installer size.** Around 300 to 380 MB per platform, because the Python and
   FFmpeg runtimes are bundled.
-- **Default app icon.** The icon is still Electron's default.
 - **No auto-update.** Grab new versions from the releases page by hand.
 - **Transparent video playback.** Browsers (notably Safari) play WebM-with-alpha
   inconsistently, so the app previews transparent renders over a checkerboard and
@@ -290,7 +289,7 @@ because those are the user's work rather than the app's files.
 
 The build is not code-signed, so Windows SmartScreen warns on the first run and some
 antivirus tools flag unsigned NSIS installers (SPEC.md section 12). Signing belongs to a
-release setup, not to this code. The app icon is still Electron's default.
+release setup, not to this code.
 
 ### Linux AppImage
 
@@ -328,7 +327,7 @@ the loader and glibc's own `libc`, `libm`, `libdl`, `libpthread`, `librt` and `l
 Run it with `./manim-made-simple-<version>-linux-x86_64.AppImage`. On a system without the FUSE2
 libraries, `--appimage-extract-and-run` runs the same payload without a mount. Rendered videos
 land in `~/.config/manim-made-simple/videos`, and removing the AppImage leaves them there. The
-build is not signed, and its icon is still Electron's default.
+build is not signed.
 
 ### macOS disk image (experimental)
 

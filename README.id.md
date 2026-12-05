@@ -1,3 +1,5 @@
+![Manim Made Simple: tanda aplikasi Mms, nama proyek, dan tagline "Animated text videos, no coding needed."](docs/banner.png)
+
 # Manim Made Simple
 
 Buat video teks beranimasi bergaya Manim, tanpa perlu bisa ngoding.

@@ -1,3 +1,5 @@
+![Manim Made Simple: the Mms app mark, the project name, and the tagline "Animated text videos, no coding needed."](docs/banner.png)
+
 # Manim Made Simple
 
 Create animated text videos in Manim style, no coding needed.

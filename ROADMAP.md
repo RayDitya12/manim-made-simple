@@ -102,6 +102,8 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
 
 - [x] **10.1 App icon**: `scripts/make_icon.py` renders the "Mms" mid-Write icon with the app's own Text pipeline (Manim CE, Pango, bundled Inter); `desktop/build/icon.png` (1024 px) is picked up by electron-builder for every platform without configuration.
   Acceptance: the committed PNG is reproducible by running the script; a pytest test renders it and checks the result; the "default app icon" caveat is gone from both READMEs.
+- [x] **10.2 Repository banner**: `scripts/make_banner.py` composes the same "Mms" mark with the project name and tagline into `docs/banner.png` (1200x600), shown at the top of both READMEs and uploaded once to GitHub as the social preview (a settings-page step, done by the owner).
+  Acceptance: the committed PNG is reproducible by running the script; a pytest test renders it and checks the result.
 
 ## Later ideas (not scheduled)
 

@@ -98,6 +98,11 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
 - [x] **9.2 README and docs**: install steps per OS, screenshots, known issues (antivirus warning, unsigned macOS), a clear non-affiliation notice (not associated with Manim Community or 3Blue1Brown), contribution guide, license (after the owner decides). README in English, plus `README.id.md` in Indonesian.
 - [ ] **9.3 Decide open items** with the owner (SPEC.md section 13) and finalize the LICENSE.
 
+## Phase 10: Known-issue cleanup (owner-directed, 2026-12-05)
+
+- [x] **10.1 App icon**: `scripts/make_icon.py` renders the "Mms" mid-Write icon with the app's own Text pipeline (Manim CE, Pango, bundled Inter); `desktop/build/icon.png` (1024 px) is picked up by electron-builder for every platform without configuration.
+  Acceptance: the committed PNG is reproducible by running the script; a pytest test renders it and checks the result; the "default app icon" caveat is gone from both READMEs.
+
 ## Later ideas (not scheduled)
 
 - More animations (Transform between two texts, letter-by-letter color change)

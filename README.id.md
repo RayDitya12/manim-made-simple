@@ -97,7 +97,6 @@ sebelah program yang terpasang:
   interpreter bawaan bisa merender video di mesin pembangun, tidak lebih.
 - **Ukuran installer.** Sekitar 300 sampai 380 MB per platform, karena runtime Python
   dan FFmpeg dibundel.
-- **Ikon aplikasi masih bawaan.** Ikonnya masih ikon default Electron.
 - **Tidak ada pembaruan otomatis.** Ambil versi baru manual dari halaman release.
 - **Pemutaran video transparan.** Browser (terutama Safari) memutar WebM ber-alpha
   tidak konsisten, jadi aplikasi menampilkan pratinjau render transparan di atas pola
@@ -304,8 +303,7 @@ adanya, karena itu karya pengguna, bukan berkas aplikasi.
 
 Build ini tidak code-signed, jadi Windows SmartScreen memberi peringatan pada jalan
 pertama dan sebagian antivirus menandai installer NSIS tanpa tanda (SPEC.md bagian
-12). Signing adalah urusan persiapan rilis, bukan kode ini. Ikon aplikasi masih
-default Electron.
+12). Signing adalah urusan persiapan rilis, bukan kode ini.
 
 ### AppImage Linux
 
@@ -345,8 +343,7 @@ bagian yang mandiri: `ldd` padanya hanya menyebut loader dan `libc`, `libm`, `li
 Jalankan dengan `./manim-made-simple-<versi>-linux-x86_64.AppImage`. Di sistem tanpa
 pustaka FUSE2, `--appimage-extract-and-run` menjalankan payload yang sama tanpa
 mount. Video hasil render mendarat di `~/.config/manim-made-simple/videos`, dan
-menghapus AppImage-nya membiarkan video itu tetap ada. Build ini tidak ditandatangani,
-dan ikonnya masih default Electron.
+menghapus AppImage-nya membiarkan video itu tetap ada. Build ini tidak ditandatangani.
 
 ### Disk image macOS (eksperimental)
 

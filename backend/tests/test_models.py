@@ -60,7 +60,8 @@ def test_no_input_gives_the_spec_defaults(models: Any) -> None:
     assert params.outline_width == 0.0
     assert params.background.type == "solid"
     assert params.background.color == "#000000"
-    assert params.quality == "preview"
+    assert params.resolution == "480p"
+    assert params.fps == 15
 
 
 def test_transparent_background_is_accepted_and_dumps_without_color(models: Any) -> None:
@@ -89,7 +90,8 @@ def test_the_model_holds_exactly_the_spec_fields(models: Any) -> None:
         "outline_color",
         "outline_width",
         "background",
-        "quality",
+        "resolution",
+        "fps",
     }
 
 
@@ -100,7 +102,8 @@ def test_the_validated_result_is_plain_json(models: Any) -> None:
 
 def test_options_lists_are_derived_from_the_models(models: Any) -> None:
     assert models.ANIMATIONS == ("write", "fade_in", "typewriter")
-    assert models.QUALITIES == ("preview", "hd")
+    assert models.RESOLUTIONS == ("360p", "480p", "720p", "1080p", "1440p", "2160p")
+    assert models.FRAME_RATES == (15, 24, 30, 60, 120)
     assert models.FONTS[0] == "Inter"
     assert set(models.NUMERIC_RANGES) == {
         "animation_duration",
@@ -126,11 +129,23 @@ def test_validated_params_are_read_only(models: Any) -> None:
 
 
 @pytest.mark.parametrize("animation", ["write", "fade_in", "typewriter"])
-@pytest.mark.parametrize("quality", ["preview", "hd"])
-def test_every_allowed_choice_is_accepted(models: Any, animation: str, quality: str) -> None:
+@pytest.mark.parametrize(
+    ("resolution", "fps"),
+    [("360p", 15), ("480p", 24), ("720p", 30), ("1080p", 60), ("1440p", 30), ("2160p", 120)],
+)
+def test_every_allowed_choice_is_accepted(
+    models: Any, animation: str, resolution: str, fps: int
+) -> None:
     for font in models.FONTS:
-        params = models.parse_params({"animation": animation, "quality": quality, "font": font})
-        assert (params.animation, params.quality, params.font) == (animation, quality, font)
+        params = models.parse_params(
+            {"animation": animation, "resolution": resolution, "fps": fps, "font": font}
+        )
+        assert (params.animation, params.resolution, params.fps, params.font) == (
+            animation,
+            resolution,
+            fps,
+            font,
+        )
 
 
 @pytest.mark.parametrize("value", [0.5, 2, 5.25, 10, 10.0])
@@ -200,8 +215,11 @@ def test_total_duration_cap_is_enforced(models: Any, monkeypatch: pytest.MonkeyP
         ({"animation": "spin"}, "animation_invalid"),
         ({"animation": "WRITE"}, "animation_invalid"),
         ({"animation": 5}, "animation_invalid"),
-        ({"quality": "4k"}, "quality_invalid"),
-        ({"quality": "HD"}, "quality_invalid"),
+        ({"resolution": "4k"}, "resolution_invalid"),
+        ({"resolution": "480P"}, "resolution_invalid"),
+        ({"fps": 25}, "fps_invalid"),
+        ({"fps": "30"}, "fps_invalid"),
+        ({"fps": True}, "fps_invalid"),
         ({"font": "Comic Sans MS"}, "font_invalid"),
         ({"font": "inter"}, "font_invalid"),
         ({"font": ""}, "font_invalid"),
@@ -272,8 +290,8 @@ def test_a_payload_that_is_not_an_object_is_refused(models: Any, raw: Any) -> No
 
 def test_the_first_broken_field_reports(models: Any) -> None:
     """Several bad fields still give one predictable code, in schema order."""
-    assert _error_code(models, {"text": "", "font_size": 500, "quality": "4k"}) == "text_empty"
-    assert _error_code(models, {"font_size": 500, "quality": "4k"}) == "font_size_out_of_range"
+    assert _error_code(models, {"text": "", "font_size": 500, "resolution": "8k"}) == "text_empty"
+    assert _error_code(models, {"font_size": 500, "resolution": "8k"}) == "font_size_out_of_range"
 
 
 # ------------------------------------------------------------- error payloads
@@ -321,7 +339,8 @@ def test_validated_params_pass_the_template_validator(models: Any, scene: Any) -
             "outline_color": "#fedcba",
             "outline_width": 4,
             "background": {"type": "solid", "color": "#010203"},
-            "quality": "hd",
+            "resolution": "1080p",
+            "fps": 60,
         }
     ).model_dump()
     assert scene.validate_params(dumped) == dumped

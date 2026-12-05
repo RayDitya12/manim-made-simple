@@ -158,12 +158,27 @@
               type="submit"
               data-i18n="action.generate"
             ></button>
-            <button
-              id="download-hd"
-              class="secondary"
-              type="button"
-              data-i18n="action.download_hd"
-            ></button>
+            <!-- The download icon is a sibling of the translated span, never inside the
+                 element `applyText` fills: filling a `data-i18n` node replaces its children. -->
+            <button id="download" class="secondary" type="button">
+              <svg
+                class="button-icon"
+                width="16"
+                height="16"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" x2="12" y1="15" y2="3" />
+              </svg>
+              <span data-i18n="action.download"></span>
+            </button>
             <button
               id="cancel"
               type="button"

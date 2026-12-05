@@ -61,9 +61,10 @@ def test_a_relative_payload_still_names_an_absolute_encoder() -> None:
 
 def test_the_request_body_is_one_the_backend_accepts() -> None:
     """The whole point of the smoke render is that it goes through the real validation."""
-    params = smoke_render.smoke_params("preview")
+    params = smoke_render.smoke_params()
     validated = models.parse_params(params)
-    assert validated.quality == "preview"
+    assert validated.resolution == "480p"
+    assert validated.fps == 15
     assert validated.background.type == "gradient"
     assert validated.background.colors is not None
     assert len(validated.background.colors) == 2
@@ -71,8 +72,9 @@ def test_the_request_body_is_one_the_backend_accepts() -> None:
 
 def test_the_gradient_route_is_the_one_that_needs_the_bundled_encoder() -> None:
     """A solid background never runs FFmpeg, so it would prove nothing about the payload."""
-    params = smoke_render.smoke_params("hd")
-    assert params["quality"] == "hd"
+    params = smoke_render.smoke_params("1080p", 60)
+    assert params["resolution"] == "1080p"
+    assert params["fps"] == 60
     assert params["background"]["type"] == "gradient"
 
 

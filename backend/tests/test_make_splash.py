@@ -23,7 +23,8 @@ def test_the_splash_request_is_one_the_backend_accepts() -> None:
     validated = models.parse_params(make_splash.SPLASH_PARAMS)
     assert validated.text == "Mms"
     assert validated.animation == "write"
-    assert validated.quality == "preview"
+    assert validated.resolution == "480p"
+    assert validated.fps == 60
     assert validated.background.type == "solid"
     assert validated.animation_duration == 2.0
     assert validated.hold_duration == 0.2

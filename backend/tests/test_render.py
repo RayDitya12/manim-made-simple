@@ -64,7 +64,7 @@ if behaviour == "nothing":
 video_dir = media_dir / "videos" / "MmsTextScene" / "854_480_15"
 video_dir.mkdir(parents=True, exist_ok=True)
 (video_dir / out_name).write_text(
-    json.dumps({"text": params.get("text"), "quality": params.get("quality")}),
+    json.dumps({"text": params.get("text"), "fps": params.get("fps")}),
     encoding="utf-8",
 )
 partial_dir = media_dir / "videos" / "MmsTextScene" / "partial_movie_files"
@@ -163,9 +163,25 @@ def test_child_gets_no_shell_and_none_of_the_user_text(
 # ------------------------------------------------------------- command build
 
 
-def test_presets_match_the_spec() -> None:
-    assert render.QUALITY_PRESETS["preview"] == render.QualityPreset(854, 480, 15, 60.0)
-    assert render.QUALITY_PRESETS["hd"] == render.QualityPreset(1920, 1080, 60, 120.0)
+def test_sizes_cover_the_whole_resolution_range() -> None:
+    assert render.RESOLUTION_SIZES == {
+        "360p": (640, 360),
+        "480p": (854, 480),
+        "720p": (1280, 720),
+        "1080p": (1920, 1080),
+        "1440p": (2560, 1440),
+        "2160p": (3840, 2160),
+    }
+
+
+def test_timeouts_keep_the_old_anchors_and_scale_with_pixels() -> None:
+    """480p15 and 1080p60 are the old preview/hd budgets; 4K120 scales from them."""
+    assert render.preset_for("480p", 15) == render.QualityPreset(854, 480, 15, 60.0)
+    assert render.preset_for("1080p", 60) == render.QualityPreset(1920, 1080, 60, 120.0)
+    assert render.preset_for("2160p", 120) == render.QualityPreset(3840, 2160, 120, 960.0)
+    assert render.preset_for("360p", 15) == render.QualityPreset(640, 360, 15, 60.0), (
+        "the floor is the old preview budget, even where scaling drops below it"
+    )
 
 
 def test_command_carries_the_quality_flags() -> None:
@@ -179,8 +195,14 @@ def test_command_carries_the_quality_flags() -> None:
     assert command[-2:] == [str(render.SCENE_PATH), "MmsTextScene"]
 
 
-def test_hd_command_uses_the_hd_preset() -> None:
-    command = render.build_manim_command(render.QUALITY_PRESETS["hd"], Path("m"), "clip.mp4")
+def test_command_carries_the_selected_resolution_and_frame_rate() -> None:
+    command = render.build_manim_command(render.preset_for("2160p", 120), Path("m"), "clip.mp4")
+    assert command[command.index("-r") + 1] == "3840,2160"
+    assert command[command.index("--fps") + 1] == "120"
+
+
+def test_hd_command_uses_the_1080p60_preset() -> None:
+    command = render.build_manim_command(render.preset_for("1080p", 60), Path("m"), "clip.mp4")
     assert command[command.index("-r") + 1] == "1920,1080"
     assert command[command.index("--fps") + 1] == "60"
 
@@ -371,12 +393,12 @@ def test_params_reach_the_template_as_json(
 ) -> None:
     monkeypatch.setenv("FAKE_BEHAVIOUR", "produce")
     video = render_video(
-        {"text": "Hello from JSON", "quality": "preview"}, fake_manim / "out", "clip-01"
+        {"text": "Hello from JSON", "resolution": "720p", "fps": 30}, fake_manim / "out", "clip-01"
     )
     assert video == fake_manim / "out" / "clip-01.mp4"
     assert json.loads(video.read_text(encoding="utf-8")) == {
         "text": "Hello from JSON",
-        "quality": "preview",
+        "fps": 30,
     }
 
 
@@ -446,7 +468,7 @@ def test_timeout_kills_the_process(fake_manim: Path, monkeypatch: pytest.MonkeyP
     heartbeat = fake_manim / "heartbeat"
     monkeypatch.setenv("FAKE_BEHAVIOUR", "hang")
     monkeypatch.setenv("FAKE_HEARTBEAT", str(heartbeat))
-    monkeypatch.setitem(render.QUALITY_PRESETS, "preview", _preset(timeout=1.5))
+    monkeypatch.setattr(render, "preset_for", lambda *_: _preset(timeout=1.5))
 
     with pytest.raises(render.RenderError) as excinfo:
         render_video({"text": "Never finishes"}, fake_manim / "out", "hangs")
@@ -489,7 +511,6 @@ def test_renders_a_one_second_real_preview_clip(tmp_path: Path) -> None:
             "hold_duration": 0.5,
             "text_color": "#FFFFFF",
             "background": {"type": "solid", "color": "#000000"},
-            "quality": "preview",
         },
         tmp_path,
         "real-preview",
@@ -536,7 +557,6 @@ def test_renders_a_real_two_color_gradient(tmp_path: Path) -> None:
             "hold_duration": 0.5,
             "text_color": "#FFFFFF",
             "background": {"type": "gradient", "colors": ["#FF0000", "#0000FF"]},
-            "quality": "preview",
         },
         tmp_path,
         "real-gradient",
@@ -567,7 +587,6 @@ def test_the_gradient_composite_is_deterministic(tmp_path: Path) -> None:
         "animation_duration": 0.5,
         "hold_duration": 0,
         "background": {"type": "gradient", "colors": ["#FF0000", "#0000FF"]},
-        "quality": "preview",
     }
     rows: list[list[tuple[int, int, int]]] = []
     for run in ("first", "second"):
@@ -583,8 +602,10 @@ def test_the_gradient_composite_is_deterministic(tmp_path: Path) -> None:
 def test_real_render_writes_a_file_the_api_can_serve(tmp_path: Path) -> None:
     """The moved file keeps the requested name, which later becomes the cache key."""
     video = render_video(
-        {"text": "Named", "animation_duration": 0.5, "hold_duration": 0}, tmp_path, "abc123-preview"
+        {"text": "Named", "animation_duration": 0.5, "hold_duration": 0},
+        tmp_path,
+        "abc123-480p-15fps",
     )
     assert video.parent == tmp_path
-    assert video.name == "abc123-preview.mp4"
+    assert video.name == "abc123-480p-15fps.mp4"
     assert not list(tmp_path.glob("*.log"))

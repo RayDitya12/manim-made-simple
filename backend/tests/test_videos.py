@@ -22,14 +22,14 @@ import pytest
 
 from backend.app import cache, jobs, videos
 from backend.app import main as api_main
-from backend.app.render import OUTPUT_EXTENSION, OUTPUT_EXTENSIONS, QUALITY_PRESETS
+from backend.app.render import OUTPUT_EXTENSION, OUTPUT_EXTENSIONS
 
 KEY = hashlib.sha256(b"video-endpoint").hexdigest()
 PINNED = {"app_version": "0.0.0", "manim_version": "0.22.1", "template_version": "1"}
 VIDEO_BYTES = b"\x00\x00\x00\x18ftypmp42" + b"body" * 50
 
 
-def cache_file_name(quality: str = "preview") -> str:
+def cache_file_name(quality: str = "480p-15fps") -> str:
     return cache.video_file_name(KEY, quality)
 
 
@@ -134,13 +134,13 @@ def client(cache_dir: Path) -> Any:
 
 
 def test_a_valid_name_splits_into_the_key_and_the_quality() -> None:
-    for quality in QUALITY_PRESETS:
+    for quality in cache.QUALITY_IDS:
         assert videos.split_name(cache.video_file_name(KEY, quality)) == (KEY, quality, "mp4")
 
 
 def test_a_webm_name_splits_with_its_extension() -> None:
     """ROADMAP 4.1: the endpoint must know the file is WebM to serve the right type."""
-    for quality in QUALITY_PRESETS:
+    for quality in cache.QUALITY_IDS:
         name = cache.video_file_name(KEY, quality, "webm")
         assert videos.split_name(name) == (KEY, quality, "webm")
 
@@ -153,31 +153,31 @@ def test_a_webm_name_splits_with_its_extension() -> None:
         ".",
         "../",
         KEY,
-        f"{KEY}-preview",
-        f"{KEY}-preview.{OUTPUT_EXTENSION}.txt",
-        f"{KEY}-preview.{OUTPUT_EXTENSION}\n",
-        f"{KEY}-preview.exe",
-        f"{KEY}-preview.mkv",
-        f"{KEY}-hd.mov",
-        f"{KEY}-preview.{OUTPUT_EXTENSION}\x00",
-        f"{KEY.upper()}-preview.{OUTPUT_EXTENSION}",
-        f"{KEY[:-1]}-preview.{OUTPUT_EXTENSION}",
-        f"{KEY}0-preview.{OUTPUT_EXTENSION}",
+        f"{KEY}-480p-15fps",
+        f"{KEY}-480p-15fps.{OUTPUT_EXTENSION}.txt",
+        f"{KEY}-480p-15fps.{OUTPUT_EXTENSION}\n",
+        f"{KEY}-480p-15fps.exe",
+        f"{KEY}-480p-15fps.mkv",
+        f"{KEY}-1080p-60fps.mov",
+        f"{KEY}-480p-15fps.{OUTPUT_EXTENSION}\x00",
+        f"{KEY.upper()}-480p-15fps.{OUTPUT_EXTENSION}",
+        f"{KEY[:-1]}-480p-15fps.{OUTPUT_EXTENSION}",
+        f"{KEY}0-480p-15fps.{OUTPUT_EXTENSION}",
         f"{KEY}-4k.{OUTPUT_EXTENSION}",
-        f"{KEY}--preview.{OUTPUT_EXTENSION}",
-        f"{KEY}-preview .{OUTPUT_EXTENSION}",
-        f" {KEY}-preview.{OUTPUT_EXTENSION}",
+        f"{KEY}--480p-15fps.{OUTPUT_EXTENSION}",
+        f"{KEY}-480p-15fps .{OUTPUT_EXTENSION}",
+        f" {KEY}-480p-15fps.{OUTPUT_EXTENSION}",
         f"{KEY}/{OUTPUT_EXTENSION}",
-        f"{KEY}\\preview.{OUTPUT_EXTENSION}",
+        f"{KEY}\\480p-15fps.{OUTPUT_EXTENSION}",
         f"logs/{cache_file_name()}",
         f"..{OUTPUT_EXTENSION}",
         f"~{cache_file_name()}",
         f"%2e%2e%2f{cache_file_name()}",
         f"sub/{cache_file_name()}",
         "/etc/passwd",
-        f"{KEY}-preview.mp4;",
-        f"{KEY}-preview.mp4/",
-        ("İ" * 64) + f"-preview.{OUTPUT_EXTENSION}",
+        f"{KEY}-480p-15fps.mp4;",
+        f"{KEY}-480p-15fps.mp4/",
+        ("İ" * 64) + f"-480p-15fps.{OUTPUT_EXTENSION}",
     ],
 )
 def test_a_name_the_cache_could_not_produce_is_rejected(name: str) -> None:
@@ -224,7 +224,7 @@ def test_a_transparent_webm_streams_as_webm(tmp_path: Path) -> None:
     """ROADMAP 4.1: the <video> tag only accepts the file when the type says webm."""
     directory = tmp_path / "videos"
     directory.mkdir()
-    name = cache.video_file_name(KEY, "preview", "webm")
+    name = cache.video_file_name(KEY, "480p-15fps", "webm")
     (directory / name).write_bytes(VIDEO_BYTES)
     app = api_main.create_app(jobs.JobQueue(directory, key_versions=PINNED))
     status, headers, body = asgi_request(app, f"/api/videos/{name}")
@@ -273,7 +273,7 @@ def test_post_is_not_a_way_to_fetch_a_video(client: Any, video_name: str) -> Non
 
 
 def test_a_well_formed_name_with_no_file_is_404(client: Any) -> None:
-    missing = cache.video_file_name(hashlib.sha256(b"never rendered").hexdigest(), "preview")
+    missing = cache.video_file_name(hashlib.sha256(b"never rendered").hexdigest(), "480p-15fps")
     status, _, body = asgi_request(client, f"/api/videos/{missing}")
     assert status == 404
     assert error_code(body) == "video_not_found"
@@ -298,7 +298,7 @@ def test_a_directory_named_like_a_video_is_not_served(
     assert error_code(body) == "video_not_found"
 
 
-@pytest.mark.parametrize("name", ["app.log", "not-a-video", f"{KEY}-preview.txt", KEY])
+@pytest.mark.parametrize("name", ["app.log", "not-a-video", f"{KEY}-480p-15fps.txt", KEY])
 def test_an_unusable_name_is_400_with_a_stable_code(client: Any, name: str) -> None:
     status, _, body = asgi_request(client, f"/api/videos/{name}")
     assert status == 400

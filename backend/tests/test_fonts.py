@@ -125,7 +125,6 @@ def frames(tmp_path_factory: pytest.TempPathFactory, scene: Any) -> dict[str, np
                     "font_size": 64,
                     "text_color": "#FFFFFF",
                     "background": {"type": "solid", "color": "#000000"},
-                    "quality": "preview",
                 }
             ),
             encoding="utf-8",

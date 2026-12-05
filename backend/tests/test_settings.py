@@ -113,7 +113,8 @@ def test_params_are_stored_canonically(app: Any) -> None:
     _, put_body = asgi_request(app, "PUT", "/api/settings", {"params": {"text": "Hi"}})
     params = put_body["settings"]["params"]
     assert params["text"] == "Hi"
-    assert params["quality"] == "preview"
+    assert params["resolution"] == "480p"
+    assert params["fps"] == 15
     assert params["background"] == {"type": "solid", "color": "#000000"}
 
 

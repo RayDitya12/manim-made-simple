@@ -29,7 +29,14 @@ import pytest
 
 from backend.app import app_meta, webui
 from backend.app import main as api_main
-from backend.app.models import ANIMATIONS, FONTS, NUMERIC_RANGES, QUALITIES, RenderParams
+from backend.app.models import (
+    ANIMATIONS,
+    FONTS,
+    FRAME_RATES,
+    NUMERIC_RANGES,
+    RESOLUTIONS,
+    RenderParams,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 UI_FILES = ("index.html", "app.js", "i18n.js", "styles.css")
@@ -401,10 +408,14 @@ def test_every_advertised_animation_has_a_label(animation: str, locales: Any) ->
         assert f"option.animation.{animation}" in messages, name
 
 
-@pytest.mark.parametrize("quality", QUALITIES)
-def test_every_advertised_quality_has_a_label(quality: str, locales: Any) -> None:
+def test_resolution_and_frame_rate_are_figures_not_copy(locales: Any) -> None:
+    """The two output selects say what they are with numbers, like fonts, so no locale key
+    repeats them and none survives from the old quality list."""
+    source = app_source()
+    assert "options.resolutions.map" in source
+    assert "options.frame_rates.map" in source
     for name, messages in locales.items():
-        assert f"option.quality.{quality}" in messages, name
+        assert not any(key.startswith("option.quality.") for key in messages), name
 
 
 def test_every_background_type_has_a_label(locales: Any) -> None:
@@ -466,8 +477,6 @@ STATUS_KEYS = (
     "status.ready",
     "status.queued",
     "status.running",
-    "status.hd_queued",
-    "status.hd_running",
     "status.cached",
     "status.done",
     "status.saving",
@@ -562,22 +571,20 @@ def test_durations_are_said_with_the_locale_unit(scripts: str) -> None:
     assert "export function seconds(value)" in scripts
 
 
-@pytest.mark.parametrize("action", ["generate", "hd"])
+@pytest.mark.parametrize("action", ["generate", "download"])
 def test_both_render_buttons_validate_before_requesting(action: str) -> None:
     assert f'requestRender("{action}")' in app_source()
 
 
-def test_the_hd_button_fixes_the_quality_and_asks_for_an_attachment() -> None:
+def test_the_download_button_saves_the_render_the_form_asked_for() -> None:
+    """No second quality tier: the button sends the same parameters and saves the file
+    that answers, rather than queuing a different render behind the word Download."""
     source = app_source()
-    assert 'const HD_QUALITY = "hd";' in source
-    assert "quality: HD_QUALITY" in source
+    assert 'action === "download"' in source
+    assert "saveVideoFile(job.video_url)" in source
+    assert "body: JSON.stringify(currentParams())," in source
     assert 'const DOWNLOAD_QUERY = "?download=1";' in source
     assert "link.href = source + DOWNLOAD_QUERY;" in source
-
-
-def test_the_hd_quality_is_one_the_backend_offers() -> None:
-    ids = {entry["id"] for entry in api_main.options_payload()["qualities"]}
-    assert "hd" in ids
 
 
 def test_only_the_apps_own_video_path_becomes_a_source_or_a_link() -> None:
@@ -611,14 +618,24 @@ def test_cancel_retires_the_wait_instead_of_submitting_the_form(html: str) -> No
 
 
 @pytest.mark.parametrize(
-    "tag", ["generate", "download-hd", "cancel", "retry", "env-recheck", "clear-cache"]
+    "tag", ["generate", "download", "cancel", "retry", "env-recheck", "clear-cache"]
 )
 def test_every_button_is_empty_and_named_by_a_locale_key(html: str, tag: str) -> None:
-    """No copy in the markup, and no button that defaults to submitting the form."""
-    button = re.search(rf'<button[^>]*id="{tag}"[^>]*>\s*</button>', html)
+    """No copy in the markup, and no button that defaults to submitting the form.
+
+    The download button is the one that carries an inner node: a decorative icon beside its
+    label. The icon is aria-hidden and the only text-bearing node stays the data-i18n span,
+    so applyText replacing that span's contents can never eat the icon."""
+    button = re.search(rf'<button[^>]*id="{tag}"[^>]*>(.*?)</button>', html, re.DOTALL)
     assert button is not None, tag
     markup = button.group(0)
+    inner = button.group(1)
     assert 'data-i18n="action.' in markup
+    if tag == "download":
+        assert 'aria-hidden="true"' in inner
+        assert not re.sub(r"<svg.*?</svg>|<span[^>]*></span>|\s", "", inner, flags=re.DOTALL)
+    else:
+        assert not inner.strip(), tag
     if 'type="submit"' not in markup:
         assert 'type="button"' in markup
 
@@ -664,7 +681,7 @@ def test_every_status_the_interface_can_show_has_a_translation(key: str, locales
         assert key in messages, name
 
 
-@pytest.mark.parametrize("key", ["action.download_hd", "action.cancel", "action.retry"])
+@pytest.mark.parametrize("key", ["action.download", "action.cancel", "action.retry"])
 def test_the_new_actions_are_worded_differently_in_indonesian(key: str, locales: Any) -> None:
     """A guard against shipping English copy under the Indonesian key for a new button."""
     assert locales["id"][key] != locales["en"][key]
@@ -1062,14 +1079,18 @@ def test_font_names_are_never_treated_as_copy(locales: Any) -> None:
         assert not any(value in FONTS for value in messages.values()), name
 
 
-def test_the_player_is_sized_from_the_quality_presets() -> None:
-    """The renderer's presets, not a literal in the markup, decide the player's size."""
+def test_the_player_is_sized_from_the_chosen_resolution() -> None:
+    """The renderer's sizes, not a literal in the markup, decide the player's size, and the
+    options payload is the only source the selects can read them from."""
     source = (REPO_ROOT / "ui" / "app.js").read_text(encoding="utf-8")
-    assert "player.width = quality.width" in source
-    assert "player.height = quality.height" in source
+    assert "view.player.width = shape.width;" in source
+    assert "view.player.height = shape.height;" in source
     payload = api_main.options_payload()
-    presets = {entry["id"]: (entry["width"], entry["height"]) for entry in payload["qualities"]}
-    assert presets["preview"] == (854, 480)
+    sizes = {entry["id"]: (entry["width"], entry["height"]) for entry in payload["resolutions"]}
+    assert sizes["480p"] == (854, 480)
+    assert sizes["2160p"] == (3840, 2160)
+    assert payload["frame_rates"] == list(FRAME_RATES)
+    assert set(sizes) == set(RESOLUTIONS)
 
 
 # ------------------------------------------------------------------ presets (4.3)
@@ -1171,7 +1192,8 @@ TRANSLATED_FIELDS = (
     "outline_width",
     "background",
     "background_type",
-    "quality",
+    "resolution",
+    "fps",
 )
 
 #: The fields whose value must land inside a range, so only these can answer `_out_of_range`.
@@ -1796,13 +1818,16 @@ def test_the_output_column_holds_the_preview_the_quality_and_the_storage(html: s
     assert html.index('id="output-fields"') < html.index('id="storage"')
 
 
-def test_the_quality_row_is_built_into_the_output_column() -> None:
-    """The quality select keeps the same builder, but lands beside the preview it sizes."""
+def test_the_output_row_holds_the_two_output_selects() -> None:
+    """One card, two buttons: resolution and frame rate sit side by side beside the preview
+    they size, and neither name leaks back into the form rows."""
     source = app_source()
-    assert 'const ROWS_OUTPUT = [{ fields: ["quality"] }];' in source
+    assert 'const ROWS_OUTPUT = [{ fields: ["resolution", "fps"] }];' in source
     assert "view.outputFields.replaceChildren(...ROWS_OUTPUT.map(buildRow));" in source
     assert 'outputFields: "output-fields",' in source
-    assert '"quality"' not in source.split("const ROWS = [", 1)[1].split("];", 1)[0]
+    form_rows = source.split("const ROWS = [", 1)[1].split("];", 1)[0]
+    assert '"resolution"' not in form_rows
+    assert '"fps"' not in form_rows
 
 
 def test_the_output_column_follows_the_scroll() -> None:

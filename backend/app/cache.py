@@ -34,11 +34,11 @@ from pathlib import Path
 from typing import Any
 
 from backend.app import app_meta
-from backend.app.models import RenderParams, parse_params
+from backend.app.models import FRAME_RATES, RenderParams, parse_params
 from backend.app.render import (
     OUTPUT_EXTENSION,
     OUTPUT_EXTENSIONS,
-    QUALITY_PRESETS,
+    RESOLUTION_SIZES,
     TEMPLATE_VERSION,
     extension_for_background,
 )
@@ -51,7 +51,18 @@ MAX_AGE_SECONDS = 7 * 24 * 60 * 60
 
 KEY_HEX_LENGTH = 64
 KEY_PATTERN = re.compile(rf"^[0-9a-f]{{{KEY_HEX_LENGTH}}}$")
-QUALITY_IDS = tuple(QUALITY_PRESETS)
+
+
+def quality_id(resolution: str, fps: int) -> str:
+    """``<resolution>-<fps>fps``, the quality part of a cached video's name."""
+    return f"{resolution}-{fps}fps"
+
+
+#: The id a cached file carries for one quality: `1080p-60fps`. Every combination of
+#: the two SPEC.md section 5 selects is a legal id, so one id per file, no presets.
+QUALITY_IDS = tuple(
+    quality_id(resolution, fps) for resolution in RESOLUTION_SIZES for fps in FRAME_RATES
+)
 
 #: One cached video file name, used to recognise cache files without touching anything
 #: else that happens to live in the output directory (logs, downloaded updates, ...).
@@ -152,7 +163,7 @@ def video_file_name(key: str, quality: str, extension: str = OUTPUT_EXTENSION) -
             f"a cache key must be {KEY_HEX_LENGTH} hexadecimal characters.",
             {"length": KEY_HEX_LENGTH},
         )
-    if quality not in QUALITY_PRESETS:
+    if quality not in QUALITY_IDS:
         raise CacheError(
             "quality_invalid",
             f"quality must be one of {', '.join(QUALITY_IDS)}.",
@@ -190,25 +201,16 @@ def is_cached(path: Path) -> bool:
 def find_cached(
     output_dir: Path,
     params: RenderParams | Mapping[str, Any],
-    quality: str | None = None,
     **key_kwargs: Any,
 ) -> Path | None:
     """Return the cached video for these parameters, or ``None`` when it must be rendered.
 
-    ``quality`` defaults to the quality inside ``params``, the normal case. It is passed
-    only when a caller renders one parameter set at another quality, and a mismatch is
-    refused instead of guessed: ``quality`` is part of the key, so pairing one quality's
-    key with another quality's file name would create a path that cannot be reproduced.
+    The quality comes from ``params`` alone: resolution and frame rate are part of the
+    validated document, so they are in the key and in the file name without a caller
+    ever naming them twice. One parameter set has exactly one cache file.
     """
     validated = params if isinstance(params, RenderParams) else parse_params(dict(params))
-    if quality is None:
-        quality = validated.quality
-    elif quality != validated.quality:
-        raise CacheError(
-            "quality_mismatch",
-            "the requested quality differs from the quality in the parameters.",
-            {"requested": quality, "params": validated.quality},
-        )
+    quality = quality_id(validated.resolution, validated.fps)
     extension = extension_for_background(validated.background.type)
     path = video_path(output_dir, cache_key(validated, **key_kwargs), quality, extension)
     return path if is_cached(path) else None
@@ -319,6 +321,7 @@ __all__ = [
     "find_cached",
     "installed_manim_version",
     "is_cached",
+    "quality_id",
     "video_file_name",
     "video_path",
     "video_stem",

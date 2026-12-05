@@ -69,6 +69,7 @@ from backend.app import app_meta, cache, data_dir, jobs, security, settings, vid
 from backend.app.models import (
     ANIMATIONS,
     FONTS,
+    FRAME_RATES,
     GRADIENT,
     HEX_COLOR_PATTERN,
     NUMERIC_RANGES,
@@ -81,7 +82,11 @@ from backend.app.models import (
     RenderParamsError,
     parse_params,
 )
-from backend.app.render import OUTPUT_EXTENSION, QUALITY_PRESETS, TRANSPARENT_EXTENSION
+from backend.app.render import (
+    OUTPUT_EXTENSION,
+    RESOLUTION_SIZES,
+    TRANSPARENT_EXTENSION,
+)
 from scripts import check_env
 
 logger = logging.getLogger("mms.api")
@@ -216,17 +221,11 @@ def options_payload() -> dict[str, Any]:
         "app": {"name": app_meta.app_name(), "slug": app_meta.app_slug()},
         "animations": list(ANIMATIONS),
         "fonts": list(FONTS),
-        "qualities": [
-            {
-                "id": quality,
-                "width": preset.width,
-                "height": preset.height,
-                "fps": preset.fps,
-                "resolution": f"{preset.width}x{preset.height}",
-                "extension": OUTPUT_EXTENSION,
-            }
-            for quality, preset in QUALITY_PRESETS.items()
+        "resolutions": [
+            {"id": resolution_id, "width": width, "height": height}
+            for resolution_id, (width, height) in RESOLUTION_SIZES.items()
         ],
+        "frame_rates": list(FRAME_RATES),
         "background_types": list(BACKGROUND_TYPES),
         "limits": {
             "text": {

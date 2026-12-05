@@ -92,7 +92,8 @@ The UI form and the API use exactly this schema. The backend exposes the allowed
 | `outline_color` | string | same regex | `#000000` |
 | `outline_width` | number | 0 to 10 (0 = no outline) | 0 |
 | `background` | object | `{"type":"solid","color":"#RRGGBB"}`, `{"type":"transparent"}` (transparent from Phase 4), or `{"type":"gradient","colors":["#RRGGBB","#RRGGBB"]}` — exactly two colors, a vertical ramp from the first (top) to the second (bottom) | solid `#000000` |
-| `quality` | enum | `preview` (854x480, 15 fps) or `hd` (1920x1080, 60 fps) | `preview` |
+| `resolution` | enum | `360p` (640x360), `480p` (854x480), `720p` (1280x720), `1080p` (1920x1080), `1440p` (2560x1440), or `2160p` (3840x2160) | `480p` |
+| `fps` | integer | whole number, one of `15`, `24`, `30`, `60`, `120` | `15` |
 
 Total video length (animation + hold) must not exceed 20 seconds. Reject anything outside these rules with HTTP 422 and an error `code` (see section 6).
 
@@ -109,7 +110,7 @@ All endpoints are under `/api`, bound to `127.0.0.1` only.
 | Method + path | Purpose | Response |
 |---|---|---|
 | `GET /api/health` | Self-check | `{status, python_version, manim_version, ffmpeg_version, ffmpeg_source, error}` |
-| `GET /api/options` | Allowed values and limits | fonts, animations, limits, defaults |
+| `GET /api/options` | Allowed values and limits | fonts, animations, resolutions, frame rates, limits, defaults |
 | `POST /api/render` | Start a render job | `202 {job_id, cached}` |
 | `GET /api/jobs/{job_id}` | Poll status | `{job_id, status: queued\|running\|done\|failed, video_url, error}`; unused keys are `null` |
 | `GET /api/videos/{name}` | Serve a rendered file | video bytes; `?download=1` sets `Content-Disposition: attachment` |
@@ -125,9 +126,9 @@ Behavior:
 - A request that duplicates a render already queued or running creates a second job. The worker re-checks the cache immediately before it starts Manim, so the second job finishes without a second render.
 - Stopping the queue (app quit) does not interrupt a render in progress; killing the child process is the Electron shell's job (section 10, task 6.1). Jobs not yet started stay `queued`.
 - **Cache key** = SHA-256 of canonical JSON (sorted keys) of validated params + app version + Manim version + template version. Same key means serve the existing file and return `cached: true`. When the Manim version cannot be determined, the request is refused with `503 {code: manim_missing}` rather than keyed on a guess.
-- Video file names are `<sha256>-<quality>.<ext>`. The video endpoint must validate `name` against a strict regex and resolve inside the output directory only (no path traversal). `GET /api/jobs/{job_id}` validates `job_id` against the generator's own shape (`^[0-9a-f]{32}$`) before any lookup, and an unknown or malformed id is `404 {code: job_not_found}`.
+- Video file names are `<sha256>-<resolution>-<fps>fps.<ext>` (for example `...-1080p-60fps.mp4`). The video endpoint must validate `name` against a strict regex and resolve inside the output directory only (no path traversal). `GET /api/jobs/{job_id}` validates `job_id` against the generator's own shape (`^[0-9a-f]{32}$`) before any lookup, and an unknown or malformed id is `404 {code: job_not_found}`.
 - Output directory: a per-user data directory (`MTS_DATA_DIR` env var; Electron sets it to `app.getPath('userData')`). The terminal workflow leaves it unset, which resolves to `%LOCALAPPDATA%\<app>` on Windows, `~/.local/share/<app>` on Linux (`$XDG_DATA_HOME` when set), `~/Library/Application Support/<app>` on macOS; rendered videos live in a `videos/` folder inside it. Add a "Clear cache" action; also delete files older than 7 days on startup. The action deletes only files whose names match the video pattern above, so the render logs and any other file in that folder stay; a file another program still holds is skipped and logged, not fatal. The startup sweep never stops the app from starting: an output folder it cannot read is a warning, while the action the user pressed answers with `cache_clear_failed`.
-- Render timeout: 120 s for `hd`, 60 s for `preview`. On timeout, kill the process tree and return a friendly error.
+- Render timeout: 60 s at the 480p/15 baseline and 120 s at 1080p/60; other combinations scale proportionally with pixel count and frame rate from the 1080p/60 budget, with a 60 s floor (so 360p/15 still gets 60 s and 2160p/120 gets 960 s). On timeout, kill the process tree and return a friendly error.
 - Errors returned by the API have a stable `code` (for example `text_too_long`, `render_timeout`, `params_not_json` for a body that is not JSON, `job_not_found`), a short English `message`, and optional `params`. The UI shows the translation of the `code` from the locale files and falls back to `message`. Full technical details go to a log file, never to the UI.
 - `GET /api/jobs/{job_id}` always returns the same four keys (`job_id`, `status`, `video_url`, `error`), with `null` where a value does not apply yet, so the UI never has to distinguish "absent" from "not ready".
 
@@ -135,7 +136,7 @@ Behavior:
 
 - Run Manim through `subprocess` with a **list of arguments**, never `shell=True`.
 - Pass parameters to the template as a **JSON file** whose path is given in an env var (`MTS_PARAMS`). The template reads and re-validates it. Parameters are never interpolated into source code or command strings.
-- Resolution and fps come from the quality preset (`-r W,H --fps N` or equivalent; verify flags).
+- Resolution and fps come from the validated parameters themselves: the selected id maps to an explicit `-r W,H`, and the selected frame rate is passed as `--fps N` (flags verified against the installed Manim).
 - Transparent background (Phase 4): WebM (VP9 with alpha) and/or MOV (ProRes 4444) through Manim's transparent mode. Browser playback of transparent video is inconsistent (notably Safari), so the UI shows it over a checkerboard and offers the file for download.
 - Gradient background (Phase 4, optional): render transparent, then composite over a generated gradient with FFmpeg. The gradient is a vertical linear ramp between the two chosen colors, generated per pixel (`geq`), because the `gradients` filter renders a different ramp on each run of the same command line. The finished file is an MP4 like a solid background; the alpha WebM is only an intermediate. The FFmpeg command line binary is found through the `MTS_FFMPEG` environment variable, falling back to PATH; when neither has it, the render fails with `ffmpeg_missing`.
 - On Windows, launch child processes without a console window.
@@ -143,7 +144,7 @@ Behavior:
 ## 8. UI requirements
 
 - One screen. Left: settings form. Right: video player and actions.
-- Controls: text box, animation dropdown, duration sliders with numeric input, font dropdown, three color pickers (text, outline, background) plus an outline width slider, background mode (solid / transparent / gradient) with a second color picker for the gradient, a **Generate preview** button, and a **Download HD** button.
+- Controls: text box, animation dropdown, duration sliders with numeric input, font dropdown, three color pickers (text, outline, background) plus an outline width slider, background mode (solid / transparent / gradient) with a second color picker for the gradient, a **resolution** dropdown and a **frame rate** dropdown (two independent choices, shown as figures like the font names, in one output card beside the player), a **Generate** button, and a **Download** button. Generate renders exactly the selected resolution at the selected frame rate; Download takes that same file (cached when it exists) and saves it, with no separate HD re-render.
 - Show a clear loading state and a cancel button while rendering. Disable Generate while a job is running.
 - After a render finishes, play the video inline with standard controls and keep all settings so the user can tweak and render again.
 - Show a progress message, not a fake percentage (render progress is not reliably known).

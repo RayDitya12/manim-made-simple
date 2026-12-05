@@ -433,14 +433,23 @@ button[type="submit"]:hover {
   border-color: var(--accent-hover);
 }
 
-/* Downloading the HD file is the second real action of the form, and it stays in the neutral
-   ramp: one accent on the screen means Generate is the only thing that is filled. */
+/* Downloading the finished file is the second real action of the form, and it stays in the
+   neutral ramp: one accent on the screen means Generate is the only thing that is filled.
+   The line icon beside its word rides the text color, so it needs no token of its own; it is
+   `aria-hidden` in the markup and the word stays the accessible name. */
 button.secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
   color: var(--ink);
 }
 
 button.secondary:hover {
   color: var(--ink);
+}
+
+.button-icon {
+  flex: none;
 }
 
 button:disabled {

@@ -42,9 +42,6 @@ const ENDPOINTS = {
   settings: "/api/settings",
 };
 
-/** The quality `Download HD` asks for whatever the Quality dropdown shows (SPEC.md section 8). */
-const HD_QUALITY = "hd";
-
 /** The background type that renders a WebM alpha clip shown over a checkerboard (ROADMAP 4.1).
  *  The id and extension arrive from `/api/options`; these are the values the pane reacts to. */
 const TRANSPARENT_BACKGROUND = "transparent";
@@ -133,7 +130,8 @@ const CONTROLS = {
   background_type: { kind: "select", hint: null },
   background_color: { kind: "color", hint: null },
   background_color2: { kind: "color", hint: null },
-  quality: { kind: "select", hint: null },
+  resolution: { kind: "select", hint: null },
+  fps: { kind: "select", hint: null },
 };
 
 /** Field order and grouping on screen; a row with a `legend` becomes a `<fieldset>`. */
@@ -152,8 +150,10 @@ const ROWS = [
   { fields: ["background_type", "background_color", "background_color2"] },
 ];
 
-// ROADMAP 10.5: quality belongs beside the preview it sizes, in the output pane.
-const ROWS_OUTPUT = [{ fields: ["quality"] }];
+// ROADMAP 10.5: the output settings belong beside the preview they size, in the output pane.
+// ROADMAP 10.6 follow-up (owner): resolution and frame rate are two choices, so they are two
+// controls in one row -- Generate and Download both render exactly what they say.
+const ROWS_OUTPUT = [{ fields: ["resolution", "fps"] }];
 
 /** The ids in the markup this script drives, mapped to the name used below. */
 const ELEMENT_IDS = {
@@ -168,7 +168,7 @@ const ELEMENT_IDS = {
   fields: "fields",
   outputFields: "output-fields",
   generate: "generate",
-  download: "download-hd",
+  download: "download",
   cancel: "cancel",
   retry: "retry",
   busy: "busy",
@@ -322,11 +322,17 @@ function choicesFor(name) {
       available: entry.available,
     }));
   }
-  return options.qualities.map((quality) => ({
-    value: quality.id,
-    label:
-      `${t(`option.quality.${quality.id}`)} · ` +
-      `${quality.resolution} · ${number(quality.fps)} fps`,
+  if (name === "resolution") {
+    // Resolution and frame rate names are figures, not copy: never translated, the same
+    // rule as font names (SPEC.md section 8).
+    return options.resolutions.map((entry) => ({
+      value: entry.id,
+      label: `${entry.id} · ${number(entry.width)} \u00d7 ${number(entry.height)}`,
+    }));
+  }
+  return options.frame_rates.map((rate) => ({
+    value: String(rate),
+    label: `${number(rate)} fps`,
   }));
 }
 
@@ -525,9 +531,11 @@ function buildForm() {
   document
     .getElementById(fieldId("background_type"))
     .addEventListener("change", paintPreview);
-  document
-    .getElementById(fieldId("quality"))
-    .addEventListener("change", sizePlayer);
+  for (const name of ["resolution", "fps"]) {
+    document
+      .getElementById(fieldId(name))
+      .addEventListener("change", sizePlayer);
+  }
   // A manual edit that carries the fields away from the chosen preset returns the picker to
   // "Custom"; `refreshPresetSelection` ignores the event once nothing matches anyway.
   view.fields.addEventListener("input", refreshPresetSelection);
@@ -574,7 +582,7 @@ function paintLanguageFlag() {
  * is the only place its fields are read. It copies through `allowedValue`, so a value the
  * backend no longer accepts is left at the form's default rather than typed into a control,
  * and a preset that renames a field simply never reaches it. The values land exactly where a
- * typed edit would, so Generate, Download HD and the remembered settings all work off the same
+ * typed edit would, so Generate, Download and the remembered settings all work off the same
  * form with no preset-specific path.
  */
 function applyPresetParams(params) {
@@ -944,25 +952,24 @@ function paintPreview() {
   view.frameText.textContent = valueOf("text");
 }
 
-/** Keep the player at the size the chosen quality produces, so the pane does not jump, and say
- *  under the frame what that quality is: its name, its shape, its frame rate. */
+/** Keep the player at the size the chosen resolution produces, so the pane does not jump,
+ *  and say under the frame what the two selects add up to: shape and frame rate. */
 function sizePlayer() {
-  const quality = options.qualities.find(
-    (entry) => entry.id === valueOf("quality"),
+  const shape = options.resolutions.find(
+    (entry) => entry.id === valueOf("resolution"),
   );
-  if (!quality) {
+  if (!shape) {
     return;
   }
-  view.player.width = quality.width;
-  view.player.height = quality.height;
+  view.player.width = shape.width;
+  view.player.height = shape.height;
   view.output.style.setProperty(
     "--preview-ratio",
-    `${quality.width} / ${quality.height}`,
+    `${shape.width} / ${shape.height}`,
   );
   view.frameMeta.textContent = [
-    t(`option.quality.${quality.id}`),
-    `${number(quality.width)} \u00d7 ${number(quality.height)}`,
-    `${number(quality.fps)} fps`,
+    `${number(shape.width)} \u00d7 ${number(shape.height)}`,
+    `${number(Number(valueOf("fps")))} fps`,
   ].join(" \u00b7 ");
 }
 
@@ -976,6 +983,9 @@ function currentParams() {
     const node = document.getElementById(fieldId(name));
     params[name] = node.type === "number" ? Number(node.value) : node.value;
   }
+  // The frame rate arrives from a select, whose value is always a string; SPEC.md
+  // section 5 asks for a JSON number, and the backend refuses a string with `fps_invalid`.
+  params.fps = Number(params.fps);
   const kind = valueOf("background_type");
   if (kind === TRANSPARENT_BACKGROUND) {
     params.background = { type: TRANSPARENT_BACKGROUND };
@@ -991,12 +1001,6 @@ function currentParams() {
     };
   }
   return params;
-}
-
-/** What one button sends: `hd` fixes the quality, `generate` keeps the form's. */
-function paramsFor(action) {
-  const params = currentParams();
-  return action === "hd" ? { ...params, quality: HD_QUALITY } : params;
 }
 
 /** Read the remembered document, once, at boot. A backend that cannot answer, or answers
@@ -1145,12 +1149,10 @@ function cancelRender() {
   setStatus("status.cancelled");
 }
 
-/** The status sentence for one job of one action. An HD render is slower and says so. */
-function statusKey(action, jobStatus) {
-  const waiting = jobStatus === "queued" || jobStatus === "running";
-  return action === "hd" && waiting
-    ? `status.hd_${jobStatus}`
-    : `status.${jobStatus}`;
+/** The status sentence for one job. Both buttons render the same quality now, so one
+ *  set of sentences fits either; how long it takes is the chosen settings' business. */
+function statusKey(jobStatus) {
+  return `status.${jobStatus}`;
 }
 
 /**
@@ -1183,7 +1185,7 @@ function sleep(ms) {
 /** Poll one job until it is final, or until the token is retired by Cancel, which answers
  *  `null`. A request that passed validation always has a job id, so this is the only path from
  *  either button to a video (SPEC.md section 6). */
-async function waitForJob(jobId, token, action) {
+async function waitForJob(jobId, token) {
   for (;;) {
     if (token !== runToken) {
       return null;
@@ -1195,7 +1197,7 @@ async function waitForJob(jobId, token, action) {
     if (FINAL_STATUSES.has(job.status)) {
       return job;
     }
-    setStatus(statusKey(action, job.status));
+    setStatus(statusKey(job.status));
     await sleep(POLL_MS);
   }
 }
@@ -1246,7 +1248,8 @@ async function showVideo(url) {
 }
 
 /**
- * Ask the browser to save the finished HD file. The endpoint already answers `?download=1`
+ * Ask the browser to save the finished video, at the settings it was rendered with.
+ * The endpoint already answers `?download=1`
  * with `Content-Disposition: attachment` (SPEC.md section 6); the link repeats that name so
  * the save still happens if the header is lost, and a clicked link keeps the page, the form
  * and whatever the player holds exactly where they are.
@@ -1267,29 +1270,29 @@ function saveVideoFile(url) {
 }
 
 /**
- * One render request, start to finish. `generate` plays the result in the page, `hd` saves it
- * to the user's machine; both share the request, the polling and the error line, so there is
- * one path through a render for the user and for the tests.
+ * One render request, start to finish. Both buttons send exactly the form's settings;
+ * `generate` plays the result in the page, `download` saves it to the user's machine.
+ * One path through a render for the user and for the tests (SPEC.md section 8).
  */
 async function startRender(action) {
   const token = ++runToken;
   hideError();
   setBusy(true);
-  setStatus(statusKey(action, "queued"));
+  setStatus(statusKey("queued"));
   try {
     const accepted = await requestJson(ENDPOINTS.render, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(paramsFor(action)),
+      body: JSON.stringify(currentParams()),
     });
     if (token !== runToken) {
       return;
     }
     saveSettings();
-    if (accepted.cached && action !== "hd") {
+    if (accepted.cached) {
       setStatus("status.cached");
     }
-    const job = await waitForJob(accepted.job_id, token, action);
+    const job = await waitForJob(accepted.job_id, token);
     if (job === null) {
       return;
     }
@@ -1298,7 +1301,7 @@ async function startRender(action) {
       return;
     }
     const shown =
-      action === "hd"
+      action === "download"
         ? saveVideoFile(job.video_url)
         : await showVideo(job.video_url);
     if (!shown) {
@@ -1391,7 +1394,7 @@ async function boot() {
     event.preventDefault();
     requestRender("generate");
   });
-  view.download.addEventListener("click", () => requestRender("hd"));
+  view.download.addEventListener("click", () => requestRender("download"));
   view.cancel.addEventListener("click", cancelRender);
   view.retry.addEventListener("click", () => requestRender(lastAction));
   view.checkButton.addEventListener("click", recheckEnvironment);

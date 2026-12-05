@@ -81,7 +81,7 @@ def packaged_environment(payload: Path, platform: str | None = None) -> dict[str
     }
 
 
-def smoke_params(quality: str) -> dict[str, Any]:
+def smoke_params(resolution: str = "480p", fps: int = 15) -> dict[str, Any]:
     """One request body for SPEC.md section 5: short text, gradient, chosen quality."""
     return {
         "text": SMOKE_TEXT,
@@ -89,7 +89,8 @@ def smoke_params(quality: str) -> dict[str, Any]:
         "animation_duration": 1.0,
         "hold_duration": 0.5,
         "background": {"type": "gradient", "colors": list(SMOKE_COLORS)},
-        "quality": quality,
+        "resolution": resolution,
+        "fps": fps,
     }
 
 
@@ -127,14 +128,14 @@ def report(video: Path, streams: list[str]) -> list[str]:
     return lines
 
 
-def run_smoke(payload: Path, dest: Path, quality: str) -> int:
+def run_smoke(payload: Path, dest: Path, resolution: str = "480p", fps: int = 15) -> int:
     """Render the clip and report it, returning the process exit code."""
     environ = packaged_environment(payload)
     os.environ.update(environ)
     print(f"python  {sys.version.split()[0]} ({sys.executable})")
     print(f"ffmpeg  {environ[check_env.FFMPEG_ENV_VAR]}")
     try:
-        video = render.render_video(smoke_params(quality), dest, SMOKE_STEM)
+        video = render.render_video(smoke_params(resolution, fps), dest, SMOKE_STEM)
     except (render.RenderError, models.RenderParamsError) as error:
         print(f"FAIL    render failed ({error.code}): {error.message}")
         return 1
@@ -157,13 +158,14 @@ def main(argv: list[str] | None = None) -> int:
         "--payload", type=Path, default=DEFAULT_PAYLOAD, help="fetched runtime folder"
     )
     parser.add_argument("--dest", type=Path, default=DEFAULT_DEST, help="where to write the video")
-    parser.add_argument("--quality", choices=("preview", "hd"), default="preview")
+    parser.add_argument("--resolution", choices=render.RESOLUTION_SIZES, default="480p")
+    parser.add_argument("--fps", type=int, choices=models.FRAME_RATES, default=15)
     args = parser.parse_args(argv)
     ffmpeg = payload_ffmpeg(args.payload)
     if not ffmpeg.is_file():
         print(f"FAIL    the payload has no encoder at {ffmpeg}")
         return 1
-    return run_smoke(args.payload, args.dest, args.quality)
+    return run_smoke(args.payload, args.dest, args.resolution, args.fps)
 
 
 if __name__ == "__main__":

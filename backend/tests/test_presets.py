@@ -83,7 +83,12 @@ def test_a_preset_is_a_complete_valid_render_request(preset_id: str) -> None:
     assert set(entry) == ENTRY_KEYS, sorted(set(entry) - ENTRY_KEYS)
     assert set(entry["params"]) <= PARAM_FIELDS, sorted(set(entry["params"]) - PARAM_FIELDS)
     params = parse_params(entry["params"])
-    assert params.model_dump() == entry["params"], "a preset stores the schema as the API sees it"
+    stored = params.model_dump()
+    shown = {name: stored[name] for name in entry["params"]}
+    assert shown == entry["params"], "a preset stores the schema as the API sees it"
+    assert not {"resolution", "fps"} & set(entry["params"]), (
+        "a preset sets style; the output selects in the form set size and frame rate"
+    )
 
 
 @pytest.mark.parametrize("preset_id", preset_ids())
@@ -95,11 +100,10 @@ def test_a_preset_names_the_style_it_stands_for(preset_id: str) -> None:
 
 
 @pytest.mark.parametrize("preset_id", preset_ids())
-def test_a_preview_preset_beats_the_render_timeout(preset_id: str) -> None:
-    """A preset asks for `preview`, and its animation plus hold stays inside the total the
-    schema allows, which is what keeps it far under the 60 s a preview render is given."""
+def test_a_preset_stays_short_of_the_total_duration_limit(preset_id: str) -> None:
+    """A preset sets style, not output quality: its animation plus hold stays inside the
+    total the schema allows, so applying one never lands on `total_duration_too_long`."""
     params = parse_params(preset_params(preset_id))
-    assert params.quality == "preview"
     total = params.animation_duration + params.hold_duration
     assert total <= api_main.options_payload()["limits"]["total_duration_max"]
 
@@ -195,7 +199,7 @@ def test_each_preset_really_renders_a_video(live_app: Any, preset_id: str) -> No
     assert poll["status"] == jobs.DONE, poll["error"]
 
     name = str(poll["video_url"]).rsplit("/", 1)[-1]
-    assert name.endswith(f"-preview.{expected_extension(params)}")
+    assert name.endswith(f"-480p-15fps.{expected_extension(params)}")
     video = live_app.state.jobs.output_dir / name
     assert video.is_file()
     assert video.stat().st_size > 1000

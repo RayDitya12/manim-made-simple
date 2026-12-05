@@ -12,8 +12,7 @@
         "text_color": "#FFFFFF",
         "outline_color": "#000000",
         "outline_width": 0,
-        "background": { "type": "gradient", "colors": ["#0B3D91", "#041E49"] },
-        "quality": "preview"
+        "background": { "type": "gradient", "colors": ["#0B3D91", "#041E49"] }
       }
     },
     {
@@ -28,8 +27,7 @@
         "text_color": "#FFFFFF",
         "outline_color": "#101418",
         "outline_width": 2,
-        "background": { "type": "solid", "color": "#101418" },
-        "quality": "preview"
+        "background": { "type": "solid", "color": "#101418" }
       }
     },
     {
@@ -44,8 +42,7 @@
         "text_color": "#FFFFFF",
         "outline_color": "#000000",
         "outline_width": 4,
-        "background": { "type": "solid", "color": "#000000" },
-        "quality": "preview"
+        "background": { "type": "solid", "color": "#000000" }
       }
     }
   ]

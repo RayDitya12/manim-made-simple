@@ -703,14 +703,15 @@ def scheme_tokens(*, dark: bool) -> dict[str, str]:
 
     Enforcing the ratio against the file rather than a list copied into the test is what makes
     this useful after the design pass: a token changed in ``styles.css`` is measured again.
+    Each color token is one ``light-dark(a, b)`` pair, so both schemes come from the same
+    block and can never drift apart into two edits.
     """
-    css = style_source()
-    block = (
-        css.split("@media (prefers-color-scheme: dark)", 1)[1]
-        if dark
-        else css.split(":root {", 1)[1]
+    block = style_source().split(":root {", 1)[1].split("\n}", 1)[0]
+    pairs = re.findall(
+        r"--([\w-]+):\s*light-dark\((#[0-9a-fA-F]{6}),\s*(#[0-9a-fA-F]{6})\)",
+        block,
     )
-    return dict(re.findall(r"--([\w-]+):\s*(#[0-9a-fA-F]{6})", block.split("}", 1)[0]))
+    return {name: (shadow if dark else base) for name, base, shadow in pairs}
 
 
 def _channel(hex_pair: str) -> float:
@@ -809,11 +810,50 @@ def test_focus_stays_in_the_actions_row_while_a_job_runs() -> None:
 
 
 def test_the_page_follows_the_system_color_scheme() -> None:
-    """SPEC.md section 8: respect `prefers-color-scheme`. Both schemes must define the same
-    tokens, or one of them renders with a property left over from the other."""
+    """SPEC.md section 8: respect `prefers-color-scheme`, and pin it only by attribute.
+
+    Both schemes are the two halves of one `light-dark()` pair, so they define the same
+    tokens by construction; the manual overrides switch the single `color-scheme` property
+    instead of restating any color."""
     css = style_source()
     assert "color-scheme: light dark;" in css
     assert len(scheme_tokens(dark=False)) == len(scheme_tokens(dark=True)) >= len(TEXT_PAIRS)
+    assert ':root[data-theme="light"] {\n  color-scheme: only light;' in css
+    assert ':root[data-theme="dark"] {\n  color-scheme: only dark;' in css
+    assert "@media (prefers-color-scheme: dark)" not in css, (
+        "with light-dark() and the data-theme pins, a dark media block could only drift"
+    )
+
+
+def test_the_theme_control_offers_system_light_and_dark(html: str) -> None:
+    """The header's theme select: three fixed options, each translated, labelled, and no
+    option carries hard-coded copy."""
+    markup = re.search(r'<div class="theme">.*?</div>', html, flags=re.S)
+    assert markup is not None, "the theme control is missing from the header"
+    block = markup.group(0)
+    assert 'for="theme"' in block
+    assert 'data-i18n="theme.label"' in block
+    for value, key in (("auto", "theme.auto"), ("light", "theme.light"), ("dark", "theme.dark")):
+        assert f'<option value="{value}" data-i18n="{key}"></option>' in block, value
+    assert re.search(r'<div class="pickers">.*<div class="theme">', html, flags=re.S), (
+        "the theme picker belongs beside the language picker"
+    )
+    css = style_source()
+    assert ".pickers" in css
+    source = app_source()
+    assert 'const THEMES = ["auto", "light", "dark"];' in source
+    assert "view.theme.addEventListener" in source
+
+
+def test_the_choice_lands_on_the_root_element_and_is_remembered() -> None:
+    """`auto` removes the attribute -- the stylesheet then follows the system -- and every
+    change writes the choice into the remembered document like the other settings."""
+    source = app_source()
+    assert "delete document.documentElement.dataset.theme;" in source
+    assert "document.documentElement.dataset.theme = choice;" in source
+    assert "remember({ theme: view.theme.value });" in source
+    assert "view.theme.value = openingTheme();" in source
+    assert "applyTheme(view.theme.value);" in source
 
 
 @pytest.mark.parametrize(("element", "live"), [("job-status", "status"), ("job-error", "alert")])
@@ -1541,10 +1581,12 @@ def test_the_language_row_cannot_clip_indonesian() -> None:
     the Indonesian label both fit the way the English copy does."""
     css = style_source()
     header = css.split(".masthead {", 1)[1].split("}", 1)[0]
-    row = css.split(".language {", 1)[1].split("}", 1)[0]
-    select = css.split(".language select {", 1)[1].split("}", 1)[0]
+    pickers = css.split(".pickers {", 1)[1].split("}", 1)[0]
+    row = css.split(".language,\n.theme {", 1)[1].split("}", 1)[0]
+    select = css.split(".language select,\n.theme select {", 1)[1].split("}", 1)[0]
     assert "flex-wrap: wrap" in header
-    for block, name in ((row, ".language"), (select, ".language select")):
+    assert "flex-wrap: wrap" in pickers, "the theme picker must wrap, not push the row out"
+    for block, name in ((row, ".language/.theme"), (select, "the picker selects")):
         for forbidden in ("max-inline-size", "overflow: hidden", "text-overflow"):
             assert forbidden not in block, f"{name}: {forbidden}"
 

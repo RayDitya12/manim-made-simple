@@ -18,45 +18,59 @@
            The flag marks the language actually on screen (ROADMAP 10.4): decorative,
            because the name beside it is the accessible answer, and `app.js` shows the
            one that matches the current locale. -->
-      <div class="language" id="language-row">
-        <label
-          id="language-label"
-          for="language"
-          data-i18n="language.label"
-        ></label>
-        <span class="language-flag" id="language-flag" aria-hidden="true">
-          <svg
-            data-locale="en"
-            hidden
-            width="20"
-            height="14"
-            viewBox="0 0 60 40"
-          >
-            <clipPath id="uk-clip"><rect width="60" height="40" /></clipPath>
-            <rect width="60" height="40" fill="#012169" />
-            <g clip-path="url(#uk-clip)">
-              <path d="M0 0 60 40M60 0 0 40" stroke="#fff" stroke-width="9" />
-              <path
-                d="M0 0 60 40M60 0 0 40"
-                stroke="#c8102e"
-                stroke-width="4"
-              />
-              <path d="M30 0v40M0 20h60" stroke="#fff" stroke-width="14" />
-              <path d="M30 0v40M0 20h60" stroke="#c8102e" stroke-width="8" />
-            </g>
-          </svg>
-          <svg
-            data-locale="id"
-            hidden
-            width="20"
-            height="14"
-            viewBox="0 0 60 40"
-          >
-            <rect width="60" height="20" fill="#ce1126" />
-            <rect y="20" width="60" height="20" fill="#fff" />
-          </svg>
-        </span>
-        <select id="language" data-i18n-title="language.title"></select>
+      <div class="pickers">
+        <div class="language" id="language-row">
+          <label
+            id="language-label"
+            for="language"
+            data-i18n="language.label"
+          ></label>
+          <span class="language-flag" id="language-flag" aria-hidden="true">
+            <svg
+              data-locale="en"
+              hidden
+              width="20"
+              height="14"
+              viewBox="0 0 60 40"
+            >
+              <clipPath id="uk-clip"><rect width="60" height="40" /></clipPath>
+              <rect width="60" height="40" fill="#012169" />
+              <g clip-path="url(#uk-clip)">
+                <path d="M0 0 60 40M60 0 0 40" stroke="#fff" stroke-width="9" />
+                <path
+                  d="M0 0 60 40M60 0 0 40"
+                  stroke="#c8102e"
+                  stroke-width="4"
+                />
+                <path d="M30 0v40M0 20h60" stroke="#fff" stroke-width="14" />
+                <path d="M30 0v40M0 20h60" stroke="#c8102e" stroke-width="8" />
+              </g>
+            </svg>
+            <svg
+              data-locale="id"
+              hidden
+              width="20"
+              height="14"
+              viewBox="0 0 60 40"
+            >
+              <rect width="60" height="20" fill="#ce1126" />
+              <rect y="20" width="60" height="20" fill="#fff" />
+            </svg>
+          </span>
+          <select id="language" data-i18n-title="language.title"></select>
+        </div>
+        <!-- ROADMAP 10.6 follow-up (owner release test): the theme the page paints in. The
+           three options are fixed, so they are plain markup translated by `data-i18n` like
+           every other string; `app.js` only mirrors the choice onto the root element's
+           `data-theme`, and "System" leaves no attribute at all so CSS follows the machine. -->
+        <div class="theme">
+          <label id="theme-label" for="theme" data-i18n="theme.label"></label>
+          <select id="theme" data-i18n-title="theme.title">
+            <option value="auto" data-i18n="theme.auto"></option>
+            <option value="light" data-i18n="theme.light"></option>
+            <option value="dark" data-i18n="theme.dark"></option>
+          </select>
+        </div>
       </div>
     </header>
 

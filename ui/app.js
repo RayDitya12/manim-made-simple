@@ -68,6 +68,10 @@ const POLL_MS = 400;
 /** The statuses after which polling stops. */
 const FINAL_STATUSES = new Set(["done", "failed"]);
 
+/** The theme choices the header offers. `auto` paints no attribute at all, which leaves the
+ *  stylesheet's `color-scheme: light dark` -- and with it the system -- in charge. */
+const THEMES = ["auto", "light", "dark"];
+
 /**
  * The media query the stylesheet already obeys. The same answer decides whether a finished
  * video starts by itself: a person who asked the system to reduce motion is not asking for a
@@ -157,6 +161,7 @@ const ELEMENT_IDS = {
   language: "language",
   languageFlag: "language-flag",
   languageLabel: "language-label",
+  theme: "theme",
   status: "job-status",
   skeleton: "skeleton",
   settings: "settings",
@@ -861,12 +866,31 @@ async function switchLocale(requested) {
  * app offers, otherwise the language the system reports (SPEC.md section 8).
  */
 function openingLocale() {
-  const stored =
+  const storedLocale =
     typeof remembered?.locale === "string" ? remembered.locale : null;
-  if (stored !== null && Object.hasOwn(NATIVE_NAMES, stored)) {
-    return stored;
+  if (storedLocale !== null && Object.hasOwn(NATIVE_NAMES, storedLocale)) {
+    return storedLocale;
   }
   return pickLocale(systemLanguages());
+}
+
+/** The theme this visit opens in: the remembered override when the document holds one,
+ *  otherwise the system (SPEC.md section 8). A value the control does not offer falls back
+ *  to `auto` rather than painting an attribute no stylesheet rule answers to. */
+function openingTheme() {
+  const stored =
+    typeof remembered?.theme === "string" ? remembered.theme : null;
+  return stored !== null && THEMES.includes(stored) ? stored : "auto";
+}
+
+/** Pin or release the scheme. `auto` removes the attribute, which is the whole mechanism:
+ *  with no `data-theme` the stylesheet's `color-scheme: light dark` follows the system. */
+function applyTheme(choice) {
+  if (choice === "auto") {
+    delete document.documentElement.dataset.theme;
+  } else {
+    document.documentElement.dataset.theme = choice;
+  }
 }
 
 /**
@@ -1324,6 +1348,11 @@ async function boot() {
     await loadRemembered();
   }
 
+  // The theme is pinned before the first paint: a forced scheme must never show the system
+  // colors first, and `auto` leaving the attribute off is a no-op either way.
+  view.theme.value = openingTheme();
+  applyTheme(view.theme.value);
+
   if (failure !== null) {
     await tryLocale(DEFAULT_LOCALE);
     applyText(document);
@@ -1367,6 +1396,10 @@ async function boot() {
   view.retry.addEventListener("click", () => requestRender(lastAction));
   view.checkButton.addEventListener("click", recheckEnvironment);
   view.clearButton.addEventListener("click", clearCache);
+  view.theme.addEventListener("change", () => {
+    applyTheme(view.theme.value);
+    remember({ theme: view.theme.value });
+  });
 }
 
 boot();

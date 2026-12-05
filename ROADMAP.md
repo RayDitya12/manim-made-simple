@@ -106,6 +106,8 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
   Acceptance: the committed PNG is reproducible by running the script; a pytest test renders it and checks the result.
 - [x] **10.3 Browser mode documented for users**: both READMEs gained a "Run it in your browser" section telling anyone to clone the repo, install `requirements.txt`, run `python -m backend.app.main`, and open `http://127.0.0.1:8000/` — the same interface as the desktop app, still fully local.
   Acceptance: the section exists in English and Indonesian, and the commands in it were run for real.
+- [x] **10.4 Language flag in the switcher**: the header shows a small inline-SVG flag (Union Jack / red-white) marking the language actually on screen, toggled by `paintLanguageFlag()` in `app.js`. Emoji flags were rejected because Windows does not render them.
+  Acceptance: the flag changes with the locale, is `aria-hidden` decoration beside the labelled select, and a markup-contract test pins it.
 
 ## Later ideas (not scheduled)
 

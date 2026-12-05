@@ -157,6 +157,20 @@ def test_an_unknown_locale_is_refused(app: Any) -> None:
     assert body["error"]["code"] == "settings_invalid"
 
 
+def test_the_chosen_theme_survives_a_round_trip(app: Any) -> None:
+    """The theme picker's value is part of the memory like the language is."""
+    _, put_body = asgi_request(app, "PUT", "/api/settings", {"locale": "en", "theme": "dark"})
+    assert put_body["settings"]["theme"] == "dark"
+    _, fetched = asgi_request(app, "GET", "/api/settings")
+    assert fetched["settings"]["theme"] == "dark"
+
+
+def test_an_unknown_theme_is_refused(app: Any) -> None:
+    status, body = asgi_request(app, "PUT", "/api/settings", {"theme": "hot-pink"})
+    assert status == 422
+    assert body["error"]["code"] == "settings_invalid"
+
+
 def test_params_that_cannot_render_are_refused(app: Any) -> None:
     """The remembered document faces the same schema as a render request."""
     status, body = asgi_request(app, "PUT", "/api/settings", {"params": {"text": ""}})

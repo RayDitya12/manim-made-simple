@@ -36,9 +36,12 @@ MAX_DOCUMENT_BYTES = 16_384
 #: The locales this app ships (``ui/i18n.js``). Any other string is junk, not a memory.
 LOCALES = frozenset({"en", "id"})
 
+#: The theme choices the header offers; ``auto`` pins nothing and lets the system decide.
+THEMES = frozenset({"auto", "light", "dark"})
+
 #: The keys a stored document may hold. A key is admitted here only when the interface
 #: has a control for it, so a file written by a newer version is ignored, not half-read.
-KNOWN_KEYS = frozenset({"locale", "params"})
+KNOWN_KEYS = frozenset({"locale", "theme", "params"})
 
 
 class SettingsError(Exception):
@@ -71,6 +74,9 @@ def _clean(document: dict[str, Any]) -> dict[str, Any]:
     locale = document.get("locale")
     if isinstance(locale, str) and locale in LOCALES:
         clean["locale"] = locale
+    theme = document.get("theme")
+    if isinstance(theme, str) and theme in THEMES:
+        clean["theme"] = theme
     params = document.get("params")
     if params is not None:
         try:
@@ -124,6 +130,9 @@ def save(candidate: Any, directory: Path | None = None) -> dict[str, Any]:
     locale = candidate.get("locale")
     if locale is not None and (not isinstance(locale, str) or locale not in LOCALES):
         raise SettingsError("settings_invalid", "the remembered locale is not one this app offers.")
+    theme = candidate.get("theme")
+    if theme is not None and (not isinstance(theme, str) or theme not in THEMES):
+        raise SettingsError("settings_invalid", "the remembered theme is not one this app offers.")
     params = candidate.get("params")
     if params is not None:
         try:

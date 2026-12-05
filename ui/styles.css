@@ -10,30 +10,38 @@
    `backend/tests/test_webui.py`: the contrast of every text pair and of a control's edge, the
    focus ring, `prefers-reduced-motion`, and the `--preview-*` hooks `app.js` writes. */
 
+/* Every color token names both schemes at once with `light-dark()`, so a value has one home.
+   Which one is used follows `color-scheme`: by default `light dark`, i.e. the system choice
+   (SPEC.md section 8), and the header's theme control pins it with `only light` or
+   `only dark` on the same property -- no duplicated token block, no JavaScript in the paint
+   path, and native widgets (scrollbars, the select popup) follow the same single switch. */
 :root {
   color-scheme: light dark;
 
   /* One graphite ramp, tinted the smallest amount toward the slate. */
-  --canvas: #f6f6f4;
-  --panel: #ffffff;
-  --raise: #eceae5;
-  --ink: #191b1f;
-  --ink-muted: #5c626b;
-  --line: #d9d7d1;
+  --canvas: light-dark(#f6f6f4, #14171b);
+  --panel: light-dark(#ffffff, #1a1e23);
+  --raise: light-dark(#eceae5, #23282e);
+  --ink: light-dark(#191b1f, #e9eaec);
+  --ink-muted: light-dark(#5c626b, #9aa2ac);
+  --line: light-dark(#d9d7d1, #2c323a);
 
   /* The edge of a control the user can operate. `--line` is too soft for that: WCAG 1.4.11
-     asks 3:1 for the boundary of a user interface component, and a test measures this one. */
-  --boundary: #7f8288;
+     asks 3:1 for the boundary of a user interface component, and a test measures this one.
+     The dark edge is lighter than the light scheme's, because the hover surface lifts
+     toward it: the boundary has to stay at 3:1 against the surface a control is sitting on
+     at that moment, and a test measures it against all three. */
+  --boundary: light-dark(#7f8288, #767b82);
 
   /* The one accent, from the blue Manim draws with. It marks the primary action, the value a
      slider holds and the keyboard's position, and nothing else. */
-  --accent: #0b6e8a;
-  --accent-hover: #095a71;
-  --accent-ink: #ffffff;
+  --accent: light-dark(#0b6e8a, #62cfe8);
+  --accent-hover: light-dark(#095a71, #7bdaf0);
+  --accent-ink: light-dark(#ffffff, #0d1116);
 
   /* Semantic only: a render that did not finish. */
-  --danger: #a01f22;
-  --danger-bg: #fbeceb;
+  --danger: light-dark(#a01f22, #f2a2a0);
+  --danger-bg: light-dark(#fbeceb, #3a1f20);
 
   /* Radius follows size, and an inner radius is the outer one minus the padding between them. */
   --radius: 0.75rem;
@@ -51,24 +59,12 @@
   --slow: 200ms;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --canvas: #14171b;
-    --panel: #1a1e23;
-    --raise: #23282e;
-    --ink: #e9eaec;
-    --ink-muted: #9aa2ac;
-    --line: #2c323a;
-    /* Lighter than the light scheme's edge, because the hover surface lifts toward it: the
-       boundary has to stay at 3:1 against the surface a control is sitting on at that moment,
-       and a test measures it against all three. */
-    --boundary: #767b82;
-    --accent: #62cfe8;
-    --accent-hover: #7bdaf0;
-    --accent-ink: #0d1116;
-    --danger: #f2a2a0;
-    --danger-bg: #3a1f20;
-  }
+:root[data-theme="light"] {
+  color-scheme: only light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: only dark;
 }
 
 * {
@@ -102,16 +98,25 @@ body {
   border-block-end: 1px solid var(--line);
 }
 
-/* The picker sits with the title it belongs to, not with the settings below it: the language
-   of the whole page is a page-level choice. It is a normal label and select, so it takes the
-   same edge, focus and hover treatment as every other control. */
-.language {
+/* The page-level pickers -- language and theme -- share one corner of the masthead. Each is a
+   normal label and select, so both take the same edge, focus and hover treatment as every
+   other control. */
+.pickers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--gap-field);
+}
+
+.language,
+.theme {
   display: flex;
   align-items: center;
   gap: 0.5rem;
 }
 
-.language label {
+.language label,
+.theme label {
   color: var(--ink-muted);
   font-size: 0.875rem;
 }
@@ -133,7 +138,8 @@ body {
   border-radius: 2px;
 }
 
-.language select {
+.language select,
+.theme select {
   min-inline-size: 8rem;
   min-block-size: 2rem;
   padding: 0.25rem 0.5rem;

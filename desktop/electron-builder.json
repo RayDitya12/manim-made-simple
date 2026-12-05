@@ -13,7 +13,10 @@
     "preload.js",
     "runtime.js",
     "security.js",
-    "package.json"
+    "package.json",
+    "splash.html",
+    "splash.css",
+    "assets/**"
   ],
   "extraResources": [
     { "from": "../app_meta.json", "to": "app_meta.json" },

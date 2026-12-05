@@ -1,9 +1,10 @@
 // The Electron shell (ROADMAP 6.1, SPEC.md section 4 stage 2).
 //
-// This process owns exactly one job: run the FastAPI backend as a child process on a
-// random free loopback port, wait until /api/health answers, show the window on the
-// served UI, and make sure the child is dead when this app is gone, on every path that
-// ends the app (window close, quit, a crashed renderer, a failed startup).
+// This process owns exactly one job: show the window on the shipped splash page at once,
+// run the FastAPI backend as a child process on a random free loopback port, and hand the
+// window to the served UI as soon as /api/health answers -- making sure the child is dead
+// when this app is gone, on every path that ends the app (window close, quit, a crashed
+// renderer, a failed startup).
 //
 // The backend is always `python -m backend.app.main`, run from whichever folder holds its
 // siblings: the repository in development, the install's own payload once the app is
@@ -70,7 +71,9 @@ let backendLog = "";
 let mainWindow = null;
 
 function log(message) {
-  console.log(`[${appMeta.slug}] ${message}`);
+  // Timestamped: the whole point of the splash is what the user sees *when*, and a
+  // startup log without clocks cannot show it.
+  console.log(`${new Date().toISOString()} [${appMeta.slug}] ${message}`);
 }
 
 /**
@@ -294,7 +297,16 @@ function systemLanguagesForPreload() {
   }
 }
 
-function createWindow(baseUrl) {
+/**
+ * Open the window on the splash page, before the backend has answered.
+ *
+ * `ownOrigin` is the origin the backend is about to get: the port is already chosen, so
+ * the navigation guard can be complete from the first frame. The splash is a file shipped
+ * inside the app, not remote content (SPEC.md section 10), and the main process's own
+ * `loadFile` and `loadURL` are not page-requested navigations, so the guard never gets in
+ * the way of exactly the two loads this function performs.
+ */
+function createWindow(ownOrigin) {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 860,
@@ -302,15 +314,18 @@ function createWindow(baseUrl) {
     minHeight: 620,
     show: false,
     title: appMeta.name,
+    // The splash clip is black, so the first paint is too, whatever the OS theme.
+    backgroundColor: "#000000",
     webPreferences: webPreferences(path.join(__dirname, "preload.js")),
   });
   mainWindow.setMenuBarVisibility(false);
   mainWindow.once("ready-to-show", () => mainWindow.show());
-  // SPEC.md section 10: the only page this window ever shows is its own backend, and a
-  // link to anywhere else is opened by the operating system instead of inside the app.
+  // SPEC.md section 10: the only pages this window ever shows are the shipped splash file
+  // and its own backend, and a link to anywhere else is opened by the operating system
+  // instead of inside the app.
   attachWindowSecurity({
     webContents: mainWindow.webContents,
-    ownOrigin: new URL(baseUrl).origin,
+    ownOrigin,
     openExternal: (url) => shell.openExternal(url),
   });
   mainWindow.webContents.on("render-process-gone", (_event, details) => {
@@ -322,7 +337,8 @@ function createWindow(baseUrl) {
   mainWindow.on("closed", () => {
     mainWindow = null;
   });
-  void mainWindow.loadURL(`${baseUrl}/`);
+  void mainWindow.loadFile(path.join(__dirname, "splash.html"));
+  log("window opened on the splash page");
 }
 
 /**
@@ -346,9 +362,14 @@ function startupAdvice() {
 }
 
 async function launch() {
+  const port = await freePort();
+  // The window opens on the splash before the backend is asked to start: booting takes
+  // seconds (importing Manim dominates it), and those seconds now show the user a face
+  // instead of an absent window. The origin handed to the guard is the one the backend
+  // will have.
+  createWindow(`http://127.0.0.1:${port}`);
   let baseUrl;
   try {
-    const port = await freePort();
     baseUrl = await startBackend(port);
   } catch (error) {
     // Kill first, then speak: showErrorBox blocks this process until the user closes
@@ -362,7 +383,12 @@ async function launch() {
     app.quit();
     return;
   }
-  createWindow(baseUrl);
+  // The splash stays up only while the window exists: closing it during the boot quits
+  // the app through window-all-closed, and this must not reach for a destroyed window.
+  if (mainWindow) {
+    void mainWindow.loadURL(`${baseUrl}/`);
+    log("splash handed over to the served UI");
+  }
 }
 
 // One shell at a time: two of them would fight over userData and each would spawn its own

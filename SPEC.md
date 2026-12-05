@@ -171,6 +171,7 @@ The app runs locally, but it still treats all input as untrusted.
 - No code from the user is ever executed. Only the validated fields in section 5 reach the template.
 - Backend binds `127.0.0.1` only. Enable CORS only for the Electron origin / localhost UI origin. Reject requests with an unexpected `Host` header.
 - Electron: `contextIsolation: true`, `nodeIntegration: false`, a restrictive Content-Security-Policy, no remote content loaded, `webSecurity` left on, external links opened in the system browser.
+- The one page the window may show besides its own backend is the startup splash (ROADMAP 10.6): a file shipped inside the app, with no script, its own Content-Security-Policy, and only its own bundled clip. The window opens on it immediately and is handed to the served UI when `/api/health` answers.
 - No network access at runtime. No auto-update in v1.
 - No secrets in the repository. No bundled binaries committed to git (they are fetched by `scripts/` and in CI).
 

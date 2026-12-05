@@ -21,6 +21,10 @@ outputs/
 *.mov
 *.log
 
+# The splash clip is a shipped app asset, not a render output (ROADMAP 10.6):
+# reproducible with scripts/make_splash.py, like the icon and the banner.
+!desktop/assets/splash.mp4
+
 # Downloads from scripts/
 downloads/
 

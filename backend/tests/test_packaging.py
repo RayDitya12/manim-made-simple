@@ -374,3 +374,44 @@ def test_the_data_directory_is_never_derived_from_the_install_folder(main_source
     """The other half of the ROADMAP 6.5 acceptance rule, read off the shell that sets it."""
     for launch_location in ("process.cwd()", "app.getAppPath()", 'app.getPath("app")'):
         assert f"MTS_DATA_DIR: {launch_location}" not in main_source
+
+
+def test_the_splash_page_and_its_render_travel_inside_the_shell(
+    config: dict[str, Any], main_source: str
+) -> None:
+    """The window's first page (ROADMAP 10.6) ships in the asar, next to the shell code.
+
+    A missing entry here is the same silent breakage as a missing ``require``: development
+    reads the folder from disk and never notices. The clip and its still are committed
+    product assets, reproducible with ``scripts/make_splash.py``.
+    """
+    for name in ("splash.html", "splash.css", "assets/**"):
+        assert name in config["files"], f"{name} would be missing from the install"
+    for name in ("splash.html", "splash.css", "assets/splash.mp4", "assets/splash-still.png"):
+        assert (DESKTOP / name).is_file(), f"{name} is not in the repository"
+    assert 'mainWindow.loadFile(path.join(__dirname, "splash.html"))' in main_source
+    assert "mainWindow.loadURL" in main_source
+
+
+def test_the_window_opens_on_the_splash_before_the_backend_is_asked(main_source: str) -> None:
+    """The point of 10.6 is the order: a face during the boot, not after it.
+
+    The guard is attached with the origin the port the shell just chose will have, so the
+    window is never a moment without its navigation rules.
+    """
+    window_call = main_source.index("createWindow(`http://127.0.0.1:${port}`)")
+    backend_call = main_source.index("await startBackend(port)")
+    assert window_call < backend_call, "the window must not wait for the backend again"
+
+
+def test_the_splash_page_holds_nothing_that_can_act(config: dict[str, Any]) -> None:
+    """A page shown while the backend does not exist yet must be inert (ROADMAP 10.6).
+
+    No script element and ``script-src 'none'``: the splash is a poster with a clip on it,
+    and every file it may load is one shipped next to it.
+    """
+    page = (DESKTOP / "splash.html").read_text(encoding="utf-8")
+    assert "<script" not in page
+    assert "script-src 'none'" in page
+    assert "default-src 'self'" in page
+    assert "media-src 'self'" in page

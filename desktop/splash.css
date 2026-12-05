@@ -1,0 +1,55 @@
+/* The splash page (ROADMAP 10.6).
+
+   Always dark, because the clip it shows is black: this page is the render's own frame
+   extended to the window, not the app's theme (which may be light). The window itself is
+   created with a black background, so there is no flash before this file is read. */
+
+html,
+body {
+  margin: 0;
+  block-size: 100%;
+  background: #000;
+}
+
+body {
+  font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+}
+
+.splash {
+  min-block-size: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1.25rem;
+}
+
+/* The clip is 854x480 with the mark centered inside it; showing it at its own proportions
+   keeps every pixel the render made. The still is the same frame, so both take one slot. */
+.mark,
+.mark-still {
+  inline-size: min(80vw, 640px);
+  block-size: auto;
+}
+
+.mark-still {
+  display: none;
+}
+
+/* Reduced motion: no animation plays at all, so the finished mark is shown instead. */
+@media (prefers-reduced-motion: reduce) {
+  .mark {
+    display: none;
+  }
+
+  .mark-still {
+    display: block;
+  }
+}
+
+.name {
+  margin: 0;
+  color: #e9eaec;
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}

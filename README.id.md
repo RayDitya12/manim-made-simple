@@ -17,7 +17,7 @@ Manim Community, Grant Sanderson, atau 3Blue1Brown.
 ## Unduh dan pasang
 
 Semua installer untuk setiap rilis ada di
-[halaman release](https://github.com/RayDitya12/manim-made-simple/releases/latest).
+[halaman release](https://github.com/RayDitya12/manim-made-simple/releases).
 Aplikasi ini membawa Python, FFmpeg, dan font-nya sendiri, jadi komputer tempatnya
 dipasang tidak perlu punya apa pun, dan setelah dipasang tidak ada data yang keluar
 dari komputer Anda. Berkasnya besar (sekitar 300 sampai 380 MB) karena runtime yang

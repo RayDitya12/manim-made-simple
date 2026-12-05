@@ -17,7 +17,7 @@ Manim Community, Grant Sanderson, or 3Blue1Brown.
 ## Download and install
 
 Installers for every release live on the
-[releases page](https://github.com/RayDitya12/manim-made-simple/releases/latest).
+[releases page](https://github.com/RayDitya12/manim-made-simple/releases).
 The app carries its own Python, FFmpeg, and fonts, so the machine it installs on
 needs neither, and nothing leaves your computer afterwards. The files are large
 (roughly 300 to 380 MB) because of those bundled runtimes; that is accepted

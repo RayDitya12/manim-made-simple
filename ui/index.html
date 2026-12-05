@@ -64,6 +64,29 @@
       <section class="pane pane--settings" aria-labelledby="settings-heading">
         <h2 id="settings-heading" data-i18n="settings.heading"></h2>
 
+        <!-- ROADMAP 10.7: the shapes of the controls the form will hold, shown until
+             `/api/options` and the locale arrive, then hidden by `app.js` for good. No text:
+             the language is not chosen yet at this moment, and a shape needs none. -->
+        <div class="skeleton" id="skeleton" aria-hidden="true">
+          <div class="skeleton-field">
+            <span class="skeleton-line is-label"></span>
+            <span class="skeleton-block is-tall"></span>
+          </div>
+          <div class="skeleton-field">
+            <span class="skeleton-line is-label"></span>
+            <span class="skeleton-block"></span>
+          </div>
+          <div class="skeleton-row">
+            <span class="skeleton-block"></span>
+            <span class="skeleton-block"></span>
+          </div>
+          <div class="skeleton-row">
+            <span class="skeleton-block"></span>
+            <span class="skeleton-block"></span>
+          </div>
+          <span class="skeleton-line is-short"></span>
+        </div>
+
         <p id="job-status" class="status" role="status"></p>
 
         <div id="job-error" class="callout" role="alert" hidden>

@@ -242,6 +242,69 @@ form {
   font-size: 0.8125rem;
 }
 
+/* The loading skeleton (ROADMAP 10.7): the form column's shape before `/api/options` and
+   the locale arrive, so the wait is a page taking form rather than two empty panes. It
+   mirrors the real geometry -- the same field gaps, the same control heights, the same
+   two-up rows -- and carries no text, because at this moment the language is not chosen
+   yet. `app.js` hides it when the form opens, and never shows it again. */
+.skeleton {
+  display: grid;
+  gap: var(--gap-group);
+}
+
+.skeleton-field {
+  display: grid;
+  gap: 0.5rem;
+}
+
+/* The same auto-fit row the real `.row` builds, so the two-up fields pulse two-up. */
+.skeleton-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--gap-field);
+}
+
+.skeleton-line,
+.skeleton-block {
+  display: block;
+  border-radius: var(--radius-control);
+  background: var(--raise);
+  animation: skeleton-pulse 1.2s var(--ease) infinite alternate;
+}
+
+/* Labels are text-height lines, controls are the height a control really has, and the
+   text area is the tall one the form starts with. */
+.skeleton-line {
+  block-size: 1.25rem;
+}
+
+.skeleton-line.is-label {
+  inline-size: 40%;
+  block-size: 1rem;
+}
+
+.skeleton-line.is-short {
+  inline-size: 55%;
+}
+
+.skeleton-block {
+  block-size: 2.75rem;
+}
+
+.skeleton-block.is-tall {
+  block-size: 6rem;
+}
+
+@keyframes skeleton-pulse {
+  from {
+    opacity: 0.55;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
 textarea,
 input,
 select,

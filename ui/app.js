@@ -166,6 +166,7 @@ const ELEMENT_IDS = {
   languageFlag: "language-flag",
   languageLabel: "language-label",
   status: "job-status",
+  skeleton: "skeleton",
   settings: "settings",
   fields: "fields",
   outputFields: "output-fields",
@@ -1342,6 +1343,9 @@ async function boot() {
   if (failure !== null) {
     await tryLocale(DEFAULT_LOCALE);
     applyText(document);
+    // The skeleton waits for the options; there are none coming, so it steps aside for
+    // the error sentence rather than pulsing above it forever.
+    view.skeleton.hidden = true;
     showError(failure);
     return;
   }
@@ -1360,6 +1364,7 @@ async function boot() {
   paintPreview();
   sizePlayer();
   setStatus("status.ready");
+  view.skeleton.hidden = true;
   view.settings.hidden = false;
   view.storage.hidden = false;
 

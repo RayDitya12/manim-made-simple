@@ -25,6 +25,7 @@ import sys
 import manim.mobject.mobject as _manim_mobject
 import manimpango
 from manim import ORIGIN, WHITE, Camera, Text, config
+from PIL import Image
 
 _manim_mobject.Camera = Camera
 
@@ -48,6 +49,15 @@ def build_icon_text() -> Text:
     return text
 
 
+def render_icon() -> Image.Image:
+    """One real render of the mid-Write "Mms", as an RGB image (SIZE square)."""
+    manimpango.register_font(str(FONT))
+    config.pixel_width = SIZE
+    config.pixel_height = SIZE
+    config.background_color = "#000000"
+    return build_icon_text().get_image().convert("RGB")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=pathlib.Path, default=DEFAULT_OUT)
@@ -57,12 +67,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"font_missing: {FONT}", file=sys.stderr)
         return 1
 
-    manimpango.register_font(str(FONT))
-    config.pixel_width = SIZE
-    config.pixel_height = SIZE
-    config.background_color = "#000000"
-
-    image = build_icon_text().get_image().convert("RGB")
+    image = render_icon()
     args.out.parent.mkdir(parents=True, exist_ok=True)
     image.save(args.out)
     print(f"wrote {args.out} ({image.width}x{image.height})")

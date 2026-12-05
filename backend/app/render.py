@@ -117,7 +117,7 @@ WAIT_AFTER_KILL_SECONDS = 10.0
 
 @dataclass(frozen=True)
 class QualityPreset:
-    """One SPEC.md section 5 quality value, with its render timeout."""
+    """One resolution and frame rate, with the render timeout they earn."""
 
     width: int
     height: int
@@ -125,10 +125,34 @@ class QualityPreset:
     timeout_seconds: float
 
 
-QUALITY_PRESETS: dict[str, QualityPreset] = {
-    "preview": QualityPreset(width=854, height=480, fps=15, timeout_seconds=60.0),
-    "hd": QualityPreset(width=1920, height=1080, fps=60, timeout_seconds=120.0),
+#: The SPEC.md section 5 resolution ids, each a 16:9 frame. Manim takes them through
+#: `-r W,H --fps N` (verified on 0.22.1: both flags accept arbitrary values), so the
+#: app is not limited to the presets the `-q` flag ships.
+RESOLUTION_SIZES: dict[str, tuple[int, int]] = {
+    "360p": (640, 360),
+    "480p": (854, 480),
+    "720p": (1280, 720),
+    "1080p": (1920, 1080),
+    "1440p": (2560, 1440),
+    "2160p": (3840, 2160),
 }
+
+#: The two timeouts the old `preview`/`hd` presets carried, kept as the anchors of
+#: the formula below: 60 s for a small slow render, 120 s for 1080p at 60 fps.
+_TIMEOUT_FLOOR_SECONDS = 60.0
+_TIMEOUT_1080P60_SECONDS = 120.0
+
+
+def preset_for(resolution: str, fps: int) -> QualityPreset:
+    """The pixel shape and render timeout for one validated resolution and fps.
+
+    Render cost is roughly frames times pixels, so the timeout scales from the
+    1080p60 anchor by both, with a floor that keeps a small render at 60 s:
+    1440p60 gets just under twice the 1080p budget, 360p15 the floor.
+    """
+    width, height = RESOLUTION_SIZES[resolution]
+    scaled = _TIMEOUT_1080P60_SECONDS * (width * height) / (1920 * 1080) * fps / 60.0
+    return QualityPreset(width, height, fps, max(_TIMEOUT_FLOOR_SECONDS, scaled))
 
 
 class RenderError(RuntimeError):
@@ -152,7 +176,7 @@ def render_video(params: Mapping[str, Any], output_dir: Path, file_stem: str) ->
     :class:`RenderError` when the render itself does not produce a file.
     """
     validated = parse_params(dict(params))
-    preset = QUALITY_PRESETS[validated.quality]
+    preset = preset_for(validated.resolution, validated.fps)
     kind = validated.background.type
     needs_alpha = kind in (TRANSPARENT, GRADIENT)
     stem = _validated_stem(file_stem)
@@ -214,13 +238,19 @@ def render_video(params: Mapping[str, Any], output_dir: Path, file_stem: str) ->
                 stem,
             )
             logger.info(
-                "rendered %s (%s quality, gradient background)",
+                "rendered %s (%s at %s fps, gradient background)",
                 destination,
-                validated.quality,
+                validated.resolution,
+                validated.fps,
             )
             return destination
         shutil.move(str(produced), str(destination))
-        logger.info("rendered %s (%s quality)", destination, validated.quality)
+        logger.info(
+            "rendered %s (%s at %s fps)",
+            destination,
+            validated.resolution,
+            validated.fps,
+        )
         return destination
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -543,7 +573,7 @@ __all__ = [
     "MANIM_COMMAND",
     "OUTPUT_EXTENSION",
     "OUTPUT_EXTENSIONS",
-    "QUALITY_PRESETS",
+    "RESOLUTION_SIZES",
     "TRANSPARENT_ENCODER_OPTIONS",
     "TRANSPARENT_EXTENSION",
     "RenderError",
@@ -557,5 +587,6 @@ __all__ = [
     "build_gradient_source",
     "build_manim_command",
     "extension_for_background",
+    "preset_for",
     "render_video",
 ]

@@ -348,14 +348,16 @@ def test_a_duplicate_queued_while_the_first_renders_does_not_render_twice(
         held.stop()
 
 
-def test_hd_is_a_separate_job_from_preview(queue: jobs.JobQueue, renderer: StubRenderer) -> None:
-    """One parameter set at two qualities is two files, so a preview never answers HD."""
+def test_a_bigger_output_is_a_separate_job_from_the_default(
+    queue: jobs.JobQueue, renderer: StubRenderer
+) -> None:
+    """One parameter set at two sizes is two files: 480p never answers a 1080p request."""
     preview, _ = queue.submit(parse_params(TEXT))
     assert wait_for(queue, preview.id)["status"] == jobs.DONE
-    hd, cached = queue.submit(parse_params({**TEXT, "quality": "hd"}))
+    hd, cached = queue.submit(parse_params({**TEXT, "resolution": "1080p", "fps": 60}))
     assert cached is False
     assert wait_for(queue, hd.id)["status"] == jobs.DONE
-    assert hd.file_name.endswith("-hd.mp4")
+    assert hd.file_name.endswith("-1080p-60fps.mp4")
     assert hd.file_name != preview.file_name
     assert renderer.texts() == [TEXT["text"], TEXT["text"]]
 
@@ -413,7 +415,7 @@ def test_an_empty_leftover_file_is_not_treated_as_done(
     params = parse_params(TEXT)
     directory = tmp_path / "videos"
     directory.mkdir(parents=True)
-    leftover = directory / f"{cache.cache_key(params, **PINNED)}-preview.mp4"
+    leftover = directory / f"{cache.cache_key(params, **PINNED)}-480p-15fps.mp4"
     leftover.touch()
     queue = make_queue(tmp_path, renderer)
     queue.start()
@@ -442,11 +444,11 @@ def test_start_sweeps_videos_older_than_seven_days(tmp_path: Path) -> None:
     """SPEC.md section 6: the seven-day cleanup runs on startup."""
     target = tmp_path / "videos"
     target.mkdir()
-    stale = target / f"{'a' * 64}-preview.mp4"
+    stale = target / f"{'a' * 64}-480p-15fps.mp4"
     stale.write_bytes(b"stale")
     long_ago = time.time() - 8 * 24 * 3600
     os.utime(stale, (long_ago, long_ago))
-    recent = target / f"{'b' * 64}-preview.mp4"
+    recent = target / f"{'b' * 64}-480p-15fps.mp4"
     recent.write_bytes(b"fresh")
 
     queue = jobs.JobQueue(target, key_versions=PINNED)
@@ -503,7 +505,7 @@ def test_a_transparent_job_is_polled_to_a_webm(app: Any) -> None:
     assert status == 202
     assert submit["cached"] is False
     assert poll["status"] == jobs.DONE, poll["error"]
-    assert poll["video_url"].rsplit("/", 1)[-1].endswith("-preview.webm")
+    assert poll["video_url"].rsplit("/", 1)[-1].endswith("-480p-15fps.webm")
     assert cache.VIDEO_NAME_PATTERN.fullmatch(poll["video_url"].rsplit("/", 1)[-1])
 
 
@@ -524,7 +526,7 @@ def test_a_transparent_job_is_polled_to_a_webm(app: Any) -> None:
         ({"text": "Hi", "hold_duration": True}, "hold_duration_invalid"),
         ({"text": "Hi", "outline_width": -1}, "outline_width_out_of_range"),
         ({"text": "Hi", "animation_duration": 15}, "animation_duration_out_of_range"),
-        ({"text": "Hi", "quality": "4k"}, "quality_invalid"),
+        ({"text": "Hi", "resolution": "4k"}, "resolution_invalid"),
         (
             {"text": "Hi", "background": {"type": "transparent", "color": "#FFFFFF"}},
             "background_invalid",
@@ -730,7 +732,6 @@ def test_the_queue_really_renders_a_preview_clip(tmp_path: Path) -> None:
         "animation": "fade_in",
         "animation_duration": 0.5,
         "hold_duration": 0.2,
-        "quality": "preview",
     }
     started = time.monotonic()
     try:
@@ -775,7 +776,6 @@ def test_the_queue_really_renders_a_transparent_webm(tmp_path: Path) -> None:
         "animation": "fade_in",
         "animation_duration": 0.5,
         "hold_duration": 0.2,
-        "quality": "preview",
         "background": {"type": "transparent"},
     }
     try:
@@ -783,7 +783,7 @@ def test_the_queue_really_renders_a_transparent_webm(tmp_path: Path) -> None:
         assert status == 202
         assert poll["status"] == jobs.DONE, poll["error"]
         name = poll["video_url"].rsplit("/", 1)[-1]
-        assert name.endswith("-preview.webm")
+        assert name.endswith("-480p-15fps.webm")
         video = tmp_path / "videos" / name
         assert video.stat().st_size > 1000
 

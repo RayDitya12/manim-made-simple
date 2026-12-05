@@ -56,7 +56,8 @@ def test_missing_fields_take_the_spec_defaults(scene) -> None:
     assert params["outline_color"] == "#000000"
     assert params["outline_width"] == 0.0
     assert params["background"] == {"type": "solid", "color": "#000000"}
-    assert params["quality"] == "preview"
+    assert params["resolution"] == "480p"
+    assert params["fps"] == 15
 
 
 def test_output_is_a_complete_validated_copy(scene) -> None:
@@ -144,7 +145,10 @@ def test_outline_width_boundaries(scene, value: float) -> None:
         ({"background": {"type": "solid", "color": "#12"}}, "background_color_invalid"),
         ({"background": {"type": "solid", "extra": 1}}, "params_field_unknown"),
         ({"background": {"type": "transparent", "extra": 1}}, "params_field_unknown"),
-        ({"quality": "4k"}, "quality_invalid"),
+        ({"resolution": "8k"}, "resolution_invalid"),
+        ({"fps": 25}, "fps_invalid"),
+        ({"fps": "30"}, "fps_invalid"),
+        ({"fps": True}, "fps_invalid"),
         ({"typo_field": 1}, "params_field_unknown"),
     ],
 )
@@ -310,7 +314,6 @@ def test_each_animation_renders_a_preview_mp4(render_dir: Path, animation: str) 
             "hold_duration": 0.4,
             "text_color": "#FFFFFF",
             "background": {"type": "solid", "color": "#000000"},
-            "quality": "preview",
         },
         animation,
     )

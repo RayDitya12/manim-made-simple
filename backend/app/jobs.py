@@ -185,7 +185,7 @@ class JobQueue:
             id=uuid.uuid4().hex,
             params=params,
             cache_key=key,
-            stem=cache.video_stem(key, params.quality),
+            stem=cache.video_stem(key, cache.quality_id(params.resolution, params.fps)),
         )
         hit = cache.is_cached(self._path(job))
         with self._lock:
@@ -210,7 +210,7 @@ class JobQueue:
         return cache.video_path(
             self.output_dir,
             job.cache_key,
-            job.params.quality,
+            cache.quality_id(job.params.resolution, job.params.fps),
             extension_for_background(job.params.background.type),
         )
 
@@ -230,7 +230,9 @@ class JobQueue:
             if job is None or job.status != QUEUED:
                 return
             job.status = RUNNING
-        logger.info("job %s rendering (%s quality)", job_id, job.params.quality)
+        logger.info(
+            "job %s rendering (%s at %s fps)", job_id, job.params.resolution, job.params.fps
+        )
         try:
             produced = self._produce(job)
         except (RenderParamsError, RenderError, cache.CacheError) as exc:

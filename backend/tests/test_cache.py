@@ -70,7 +70,7 @@ def test_known_key_does_not_change_silently() -> None:
     That is sometimes correct (a real template change), so it is allowed -- but only on
     purpose, next to a reason in the PR.
     """
-    assert key_for() == "3965eaf8d07e2cada4fee863b590a050146b867a9f1ade275fc60c51f5628898"
+    assert key_for() == "32d246efc8f20479ae498b55d33cfbbf17429eacd185fa291cce42b9a5482045"
 
 
 def test_non_ascii_text_keys_stably_and_differently() -> None:
@@ -126,7 +126,8 @@ def test_unknown_manim_version_is_an_error_not_a_blank(monkeypatch) -> None:
         ("outline_width", 1.0),
         ("background", {"type": "solid", "color": "#101010"}),
         ("background", {"type": "transparent"}),
-        ("quality", "hd"),
+        ("resolution", "1080p"),
+        ("fps", 60),
     ],
 )
 def test_each_parameter_change_gives_a_new_key(field: str, value: object) -> None:
@@ -157,52 +158,56 @@ def test_cache_and_render_share_one_template_version() -> None:
 # ------------------------------------------------------------------ the file name
 
 
-def test_file_name_is_key_dash_quality_dash_extension() -> None:
+def test_file_name_is_key_dash_quality_id_dash_extension() -> None:
     key = key_for()
-    assert cache.video_file_name(key, "preview") == f"{key}-preview.mp4"
-    assert cache.video_file_name(key, "hd") == f"{key}-hd.mp4"
-    assert cache.VIDEO_NAME_PATTERN.fullmatch(cache.video_file_name(key, "hd"))
+    assert cache.video_file_name(key, "480p-15fps") == f"{key}-480p-15fps.mp4"
+    assert cache.video_file_name(key, "1080p-60fps") == f"{key}-1080p-60fps.mp4"
+    assert cache.VIDEO_NAME_PATTERN.fullmatch(cache.video_file_name(key, "1080p-60fps"))
 
 
 def test_a_transparent_render_is_named_webm() -> None:
     """ROADMAP 4.1: the alpha video is WebM, and the cache names it like any other file."""
     key = key_for(background={"type": "transparent"})
-    assert cache.video_file_name(key, "preview", "webm") == f"{key}-preview.webm"
-    assert cache.VIDEO_NAME_PATTERN.fullmatch(cache.video_file_name(key, "hd", "webm"))
+    assert cache.video_file_name(key, "480p-15fps", "webm") == f"{key}-480p-15fps.webm"
+    assert cache.VIDEO_NAME_PATTERN.fullmatch(cache.video_file_name(key, "1080p-60fps", "webm"))
 
 
 def test_the_pattern_only_accepts_the_two_real_extensions() -> None:
     assert set(OUTPUT_EXTENSIONS) == {"mp4", "webm"}
-    assert cache.VIDEO_NAME_PATTERN.fullmatch(f"{key_for()}-preview.mov") is None
+    assert cache.VIDEO_NAME_PATTERN.fullmatch(f"{key_for()}-480p-15fps.mov") is None
 
 
 @pytest.mark.parametrize("bad_extension", ["", "mov", "MP4", "mkv", "webm "])
 def test_an_extension_outside_the_outputs_is_refused(bad_extension: str) -> None:
     with pytest.raises(cache.CacheError) as excinfo:
-        cache.video_file_name(key_for(), "preview", bad_extension)
+        cache.video_file_name(key_for(), "480p-15fps", bad_extension)
     assert excinfo.value.code == "extension_invalid"
 
 
 def test_the_name_pattern_reads_a_file_name_back_apart() -> None:
     """The video endpoint (ROADMAP 2.4) needs the groups, not only the yes or no."""
     key = key_for()
-    parts = cache.VIDEO_NAME_PATTERN.fullmatch(cache.video_file_name(key, "hd"))
+    parts = cache.VIDEO_NAME_PATTERN.fullmatch(cache.video_file_name(key, "1080p-60fps"))
     assert parts is not None
-    assert parts.groups() == (key, "hd", "mp4")
-    webm_parts = cache.VIDEO_NAME_PATTERN.fullmatch(cache.video_file_name(key, "hd", "webm"))
+    assert parts.groups() == (key, "1080p-60fps", "mp4")
+    webm_parts = cache.VIDEO_NAME_PATTERN.fullmatch(
+        cache.video_file_name(key, "1080p-60fps", "webm")
+    )
     assert webm_parts is not None
-    assert webm_parts.groups() == (key, "hd", "webm")
+    assert webm_parts.groups() == (key, "1080p-60fps", "webm")
 
 
 def test_the_stem_is_the_file_name_without_the_extension() -> None:
     """render_video is handed a stem, so the queue needs the two to agree."""
     key = key_for()
-    assert cache.video_stem(key, "hd") == f"{key}-hd"
-    assert cache.video_file_name(key, "hd") == f"{cache.video_stem(key, 'hd')}.mp4"
+    assert cache.video_stem(key, "1080p-60fps") == f"{key}-1080p-60fps"
+    assert cache.video_file_name(key, "1080p-60fps") == (
+        f"{cache.video_stem(key, '1080p-60fps')}.mp4"
+    )
 
 
 def test_is_cached_wants_a_real_non_empty_file(tmp_path) -> None:
-    missing = tmp_path / f"{key_for()}-preview.mp4"
+    missing = tmp_path / f"{key_for()}-480p-15fps.mp4"
     assert cache.is_cached(missing) is False
     missing.touch()
     assert cache.is_cached(missing) is False, "an empty leftover is not a video"
@@ -211,23 +216,23 @@ def test_is_cached_wants_a_real_non_empty_file(tmp_path) -> None:
     assert cache.is_cached(tmp_path) is False, "a directory is not a video either"
 
 
-def test_one_key_per_quality_so_a_preview_never_answers_an_hd_request() -> None:
+def test_one_file_per_quality_id_so_a_480p_never_answers_a_1080p_request() -> None:
     key = key_for()
-    assert cache.video_file_name(key, "preview") != cache.video_file_name(key, "hd")
+    assert cache.video_file_name(key, "480p-15fps") != cache.video_file_name(key, "1080p-60fps")
 
 
 @pytest.mark.parametrize(
     "bad_key",
-    ["", "g" * 64, "A" * 64, key_for()[:-1], f"../{key_for()}", f"{key_for()}/preview"],
+    ["", "g" * 64, "A" * 64, key_for()[:-1], f"../{key_for()}", f"{key_for()}/480p-15fps"],
 )
 def test_a_key_that_is_not_plain_hex_is_refused(bad_key: str) -> None:
     with pytest.raises(cache.CacheError) as excinfo:
-        cache.video_file_name(bad_key, "preview")
+        cache.video_file_name(bad_key, "480p-15fps")
     assert excinfo.value.code == "cache_key_invalid"
 
 
-@pytest.mark.parametrize("bad_quality", ["", "4K", "Preview", "../hd", "hd.mp4"])
-def test_a_quality_outside_the_presets_is_refused(bad_quality: str) -> None:
+@pytest.mark.parametrize("bad_quality", ["", "4k", "480P-15fps", "../480p-15fps", "480p-15fps.mp4"])
+def test_a_quality_id_outside_the_combinations_is_refused(bad_quality: str) -> None:
     with pytest.raises(cache.CacheError) as excinfo:
         cache.video_file_name(key_for(), bad_quality)
     assert excinfo.value.code == "quality_invalid"
@@ -237,9 +242,9 @@ def test_video_path_stays_inside_the_output_directory(tmp_path) -> None:
     key = key_for()
     directory = tmp_path / "videos"
     directory.mkdir()
-    path = cache.video_path(directory, key, "preview")
+    path = cache.video_path(directory, key, "480p-15fps")
     assert path.parent == directory.resolve()
-    assert path.name == f"{key}-preview.mp4"
+    assert path.name == f"{key}-480p-15fps.mp4"
     assert path.is_relative_to(directory.resolve())
 
 
@@ -252,7 +257,7 @@ def test_no_hit_before_the_file_exists(tmp_path) -> None:
 
 def test_hit_once_the_file_exists(tmp_path) -> None:
     key = key_for()
-    stored = tmp_path / f"{key}-preview.mp4"
+    stored = tmp_path / f"{key}-480p-15fps.mp4"
     stored.write_bytes(b"video")
     assert cache.find_cached(tmp_path, DEFAULTS, **PINNED) == stored.resolve()
 
@@ -260,34 +265,28 @@ def test_hit_once_the_file_exists(tmp_path) -> None:
 def test_an_empty_leftover_is_not_a_hit(tmp_path) -> None:
     """A killed render can leave a zero-byte file; the user should get a real render."""
     key = key_for()
-    (tmp_path / f"{key}-preview.mp4").touch()
+    (tmp_path / f"{key}-480p-15fps.mp4").touch()
     assert cache.find_cached(tmp_path, DEFAULTS, **PINNED) is None
 
 
-def test_find_cached_uses_the_params_quality(tmp_path) -> None:
-    key = key_for(quality="hd")
-    stored = tmp_path / f"{key}-hd.mp4"
+def test_find_cached_uses_the_quality_inside_the_params(tmp_path) -> None:
+    key = key_for(resolution="1080p", fps=60)
+    stored = tmp_path / f"{key}-1080p-60fps.mp4"
     stored.write_bytes(b"video")
-    assert cache.find_cached(tmp_path, {**DEFAULTS, "quality": "hd"}, **PINNED) == stored.resolve()
+    found = cache.find_cached(tmp_path, {**DEFAULTS, "resolution": "1080p", "fps": 60}, **PINNED)
+    assert found == stored.resolve()
 
 
 def test_find_cached_looks_for_the_webm_of_a_transparent_render(tmp_path) -> None:
     """ROADMAP 4.1: the extension follows the background, so the .mp4 of the solid
     render of the same text is not offered back as the transparent one."""
     params = {**DEFAULTS, "background": {"type": "transparent"}}
-    solid = tmp_path / f"{key_for()}-preview.mp4"
+    solid = tmp_path / f"{key_for()}-480p-15fps.mp4"
     solid.write_bytes(b"opaque video")
     assert cache.find_cached(tmp_path, params, **PINNED) is None
-    transparent = tmp_path / f"{key_for(background={'type': 'transparent'})}-preview.webm"
+    transparent = tmp_path / f"{key_for(background={'type': 'transparent'})}-480p-15fps.webm"
     transparent.write_bytes(b"alpha video")
     assert cache.find_cached(tmp_path, params, **PINNED) == transparent.resolve()
-
-
-def test_a_quality_mismatch_is_refused(tmp_path) -> None:
-    with pytest.raises(cache.CacheError) as excinfo:
-        cache.find_cached(tmp_path, DEFAULTS, "hd", **PINNED)
-    assert excinfo.value.code == "quality_mismatch"
-    assert excinfo.value.params == {"requested": "hd", "params": "preview"}
 
 
 # ------------------------------------------------------------------------ cleanup
@@ -300,10 +299,10 @@ def test_seven_days_is_the_documented_window() -> None:
 def test_cleanup_removes_only_files_past_the_window(tmp_path) -> None:
     """Roadmap 2.2: delete files older than 7 days, keep everything younger."""
     now = 1_700_000_000.0
-    old = tmp_path / f"{key_for()}-preview.mp4"
+    old = tmp_path / f"{key_for()}-480p-15fps.mp4"
     old.write_bytes(b"stale")
     os.utime(old, (now - 8 * 24 * 3600, now - 8 * 24 * 3600))
-    recent = tmp_path / f"{key_for(text='Newer')}-preview.mp4"
+    recent = tmp_path / f"{key_for(text='Newer')}-480p-15fps.mp4"
     recent.write_bytes(b"fresh")
     os.utime(recent, (now - 6 * 24 * 3600, now - 6 * 24 * 3600))
 
@@ -317,7 +316,7 @@ def test_cleanup_removes_only_files_past_the_window(tmp_path) -> None:
 def test_cleanup_keeps_a_file_exactly_at_the_boundary(tmp_path) -> None:
     """ "Older than 7 days" means past the window, not at it."""
     now = 1_700_000_000.0
-    boundary = tmp_path / f"{key_for()}-hd.mp4"
+    boundary = tmp_path / f"{key_for()}-1080p-60fps.mp4"
     boundary.write_bytes(b"video")
     os.utime(boundary, (now - cache.MAX_AGE_SECONDS, now - cache.MAX_AGE_SECONDS))
     assert cache.cleanup_stale_videos(tmp_path, now=now) == []
@@ -335,9 +334,9 @@ def test_cleanup_leaves_other_files_alone(tmp_path) -> None:
     neighbours = [
         tmp_path / "clear-me-not.txt",
         tmp_path / "not-a-key.mp4",
-        tmp_path / f"{key_for().upper()}-preview.mp4",
-        tmp_path / f"{key_for()}-preview.mp4.bak",
-        tmp_path / f"{key_for()}-preview.mov",
+        tmp_path / f"{key_for().upper()}-480p-15fps.mp4",
+        tmp_path / f"{key_for()}-480p-15fps.mp4.bak",
+        tmp_path / f"{key_for()}-480p-15fps.mov",
     ]
     for path in neighbours:
         path.write_bytes(b"x")
@@ -355,7 +354,7 @@ def test_cleanup_handles_a_missing_directory(tmp_path) -> None:
 def test_cleanup_survives_a_file_it_cannot_delete(tmp_path, monkeypatch) -> None:
     """A locked file is a reason to log, not a reason to refuse to start."""
     now = 1_700_000_000.0
-    stuck = tmp_path / f"{key_for()}-preview.mp4"
+    stuck = tmp_path / f"{key_for()}-480p-15fps.mp4"
     stuck.write_bytes(b"stale")
     os.utime(stuck, (now - 9 * 24 * 3600, now - 9 * 24 * 3600))
     real_unlink = Path.unlink
@@ -378,12 +377,12 @@ def test_cleanup_removes_every_stale_video(tmp_path) -> None:
     stale_day = now - 10 * 24 * 3600
     keys = [key_for(text=f"Line {index}") for index in range(4)]
     for key in keys:
-        path = tmp_path / f"{key}-preview.mp4"
+        path = tmp_path / f"{key}-480p-15fps.mp4"
         path.write_bytes(b"video")
         os.utime(path, (stale_day, stale_day))
     removed = cache.cleanup_stale_videos(tmp_path, now=now)
     assert len(removed) == 4
-    assert not any((tmp_path / f"{key}-preview.mp4").exists() for key in keys)
+    assert not any((tmp_path / f"{key}-480p-15fps.mp4").exists() for key in keys)
 
 
 # ------------------------------------------------------ the clear-cache action (6.5)
@@ -394,9 +393,9 @@ def test_cleanup_removes_every_stale_video(tmp_path) -> None:
 
 def test_clear_videos_removes_every_cached_video(tmp_path) -> None:
     """SPEC.md section 6: after the action, the folder holds no render of any quality."""
-    preview = tmp_path / f"{key_for()}-preview.mp4"
-    hd = tmp_path / f"{key_for(quality='hd')}-hd.mp4"
-    webm = tmp_path / f"{key_for(background={'type': 'transparent'})}-preview.webm"
+    preview = tmp_path / f"{key_for()}-480p-15fps.mp4"
+    hd = tmp_path / f"{key_for(resolution='1080p', fps=60)}-1080p-60fps.mp4"
+    webm = tmp_path / f"{key_for(background={'type': 'transparent'})}-480p-15fps.webm"
     for path in (preview, hd, webm):
         path.write_bytes(b"video")
 
@@ -410,7 +409,7 @@ def test_clear_videos_removes_every_cached_video(tmp_path) -> None:
 
 def test_clear_videos_removes_a_zero_byte_leftover(tmp_path) -> None:
     """A killed render leaves an empty file the lookup refuses; the action still clears it."""
-    leftover = tmp_path / f"{key_for()}-hd.mp4"
+    leftover = tmp_path / f"{key_for()}-1080p-60fps.mp4"
     leftover.touch()
     assert cache.clear_videos(tmp_path) == [leftover]
     assert not leftover.exists()
@@ -427,18 +426,18 @@ def test_clear_videos_leaves_logs_and_neighbours(tmp_path) -> None:
     log_file.parent.mkdir()
     log_file.write_text("log", encoding="utf-8")
     os.utime(log_file, (old, old))
-    folder = tmp_path / f"{key_for(text='A folder')}-preview.mp4"
+    folder = tmp_path / f"{key_for(text='A folder')}-480p-15fps.mp4"
     folder.mkdir()
     neighbours = [
         tmp_path / "clear-me-not.txt",
         tmp_path / "not-a-key.mp4",
-        tmp_path / f"{key_for().upper()}-preview.mp4",
-        tmp_path / f"{key_for()}-preview.mp4.bak",
-        tmp_path / f"{key_for()}-preview.mov",
+        tmp_path / f"{key_for().upper()}-480p-15fps.mp4",
+        tmp_path / f"{key_for()}-480p-15fps.mp4.bak",
+        tmp_path / f"{key_for()}-480p-15fps.mov",
     ]
     for path in neighbours:
         path.write_bytes(b"x")
-    videos = [tmp_path / f"{key_for(text=f'Line {index}')}-preview.mp4" for index in range(2)]
+    videos = [tmp_path / f"{key_for(text=f'Line {index}')}-480p-15fps.mp4" for index in range(2)]
     videos[0].write_bytes(b"video")
     videos[1].write_bytes(b"video")
     os.utime(videos[1], (old, old))
@@ -458,9 +457,9 @@ def test_clear_videos_answers_nothing_for_a_folder_that_is_not_there(tmp_path) -
 
 def test_clear_videos_keeps_a_file_it_cannot_delete(tmp_path, monkeypatch) -> None:
     """A clip still open in the player is a reason to log, not to fail the whole action."""
-    stuck = tmp_path / f"{key_for()}-preview.mp4"
+    stuck = tmp_path / f"{key_for()}-480p-15fps.mp4"
     stuck.write_bytes(b"video")
-    free = tmp_path / f"{key_for(quality='hd')}-hd.mp4"
+    free = tmp_path / f"{key_for(resolution='1080p', fps=60)}-1080p-60fps.mp4"
     free.write_bytes(b"video")
     real_unlink = Path.unlink
 

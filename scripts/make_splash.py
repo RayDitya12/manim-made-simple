@@ -9,7 +9,7 @@ kind of clip the product makes, which makes the splash a render, not a logo file
 
 Writes the two committed assets the splash page uses:
 
-    desktop/assets/splash.mp4         the finished clip, preview quality (854x480@15)
+    desktop/assets/splash.mp4         the finished clip, 854x480 at 60 fps
     desktop/assets/splash-still.png   its last frame, for prefers-reduced-motion
 
 The still is FFmpeg's own read of the clip's final frame, so animation and fallback can
@@ -50,7 +50,8 @@ SPLASH_PARAMS: dict[str, Any] = {
     "font": "Inter",
     "font_size": 160,
     "background": {"type": "solid", "color": "#000000"},
-    "quality": "preview",
+    "resolution": "480p",
+    "fps": 60,
 }
 
 ASSETS_DIR = ROOT / "desktop" / "assets"

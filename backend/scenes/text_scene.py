@@ -7,7 +7,7 @@ here, and only then handed to Manim.
 
 Two schema fields are validated but not acted on here:
 
-* ``quality`` -- the caller turns the preset into ``-r`` / ``--fps`` flags
+* ``resolution`` and ``fps`` -- the caller turns the pair into ``-r`` / ``--fps`` flags
   (``backend/app/render.py``, ROADMAP 1.4).
 * ``font`` -- a bundled whitelist id, registered with Pango by
   :func:`register_bundled_font` before the text is built (ROADMAP 1.5). An omitted
@@ -47,7 +47,8 @@ FONTS_DIR = Path(__file__).resolve().parents[1] / "fonts"
 FONT_FILE_SUFFIX = ".ttf"
 
 ANIMATIONS: tuple[str, ...] = ("write", "fade_in", "typewriter")
-QUALITIES: tuple[str, ...] = ("preview", "hd")
+RESOLUTIONS: tuple[str, ...] = ("360p", "480p", "720p", "1080p", "1440p", "2160p")
+FRAME_RATES: tuple[int, ...] = (15, 24, 30, 60, 120)
 BUNDLED_FONTS: tuple[str, ...] = (
     "Inter",
     "Poppins",
@@ -90,7 +91,8 @@ DEFAULTS: dict[str, Any] = {
     "outline_color": "#000000",
     "outline_width": 0.0,
     "background": {"type": SOLID, "color": "#000000"},
-    "quality": "preview",
+    "resolution": "480p",
+    "fps": 15,
 }
 
 
@@ -130,6 +132,15 @@ def _validated_choice(name: str, value: Any, choices: tuple[str, ...]) -> str:
         raise ParamsError(
             f"{name}_invalid",
             f"{name} must be one of {', '.join(choices)}, got {value!r}.",
+        )
+    return value
+
+
+def _validated_int_choice(name: str, value: Any, choices: tuple[int, ...]) -> int:
+    if isinstance(value, bool) or not isinstance(value, int) or value not in choices:
+        raise ParamsError(
+            f"{name}_invalid",
+            f"{name} must be one of {', '.join(str(rate) for rate in choices)}, got {value!r}.",
         )
     return value
 
@@ -282,7 +293,8 @@ def validate_params(raw: Any) -> dict[str, Any]:
         *OUTLINE_WIDTH_RANGE,
     )
     params["background"] = _validated_background(_field(raw, "background"))
-    params["quality"] = _validated_choice("quality", _field(raw, "quality"), QUALITIES)
+    params["resolution"] = _validated_choice("resolution", _field(raw, "resolution"), RESOLUTIONS)
+    params["fps"] = _validated_int_choice("fps", _field(raw, "fps"), FRAME_RATES)
     return params
 
 

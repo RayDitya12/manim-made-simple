@@ -37,7 +37,8 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 Animation = Literal["write", "fade_in", "typewriter"]
-Quality = Literal["preview", "hd"]
+Resolution = Literal["360p", "480p", "720p", "1080p", "1440p", "2160p"]
+FrameRate = Literal[15, 24, 30, 60, 120]
 FontId = Literal[
     "Inter",
     "Poppins",
@@ -49,7 +50,8 @@ FontId = Literal[
 ]
 
 ANIMATIONS: tuple[str, ...] = get_args(Animation)
-QUALITIES: tuple[str, ...] = get_args(Quality)
+RESOLUTIONS: tuple[str, ...] = get_args(Resolution)
+FRAME_RATES: tuple[int, ...] = get_args(FrameRate)
 FONTS: tuple[str, ...] = get_args(FontId)
 
 TEXT_MAX_CHARS = 100
@@ -78,7 +80,8 @@ TEXT_COLOR_DEFAULT = "#FFFFFF"
 OUTLINE_COLOR_DEFAULT = "#000000"
 OUTLINE_WIDTH_DEFAULT = 0.0
 BACKGROUND_COLOR_DEFAULT = "#000000"
-QUALITY_DEFAULT = "preview"
+RESOLUTION_DEFAULT = "480p"
+FRAME_RATE_DEFAULT = 15
 
 NUMERIC_RANGES: dict[str, tuple[float, float]] = {
     "animation_duration": ANIMATION_DURATION_RANGE,
@@ -113,6 +116,17 @@ def _number_validator(field: str) -> Callable[[Any], Any]:
         return value
 
     return check
+
+
+def _fps_validator(value: Any) -> Any:
+    """Frame rates are whole numbers only: ``30.0`` would name a cache file ``30.0fps``."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise PydanticCustomError(
+            "fps_invalid",
+            "fps must be a whole number.",
+            {"field": "fps"},
+        )
+    return value
 
 
 class Background(BaseModel):
@@ -208,7 +222,8 @@ class RenderParams(BaseModel):
         le=OUTLINE_WIDTH_RANGE[1],
     )
     background: Background = Field(default_factory=Background)
-    quality: Quality = QUALITY_DEFAULT
+    resolution: Resolution = RESOLUTION_DEFAULT
+    fps: Annotated[FrameRate, BeforeValidator(_fps_validator)] = FRAME_RATE_DEFAULT
 
     @field_validator("text")
     @classmethod
@@ -260,6 +275,7 @@ _CUSTOM_CODES = frozenset(
         "animation_duration_invalid",
         "hold_duration_invalid",
         "outline_width_invalid",
+        "fps_invalid",
         "background_invalid",
         "total_duration_too_long",
     }

@@ -20,7 +20,14 @@ import pytest
 
 from backend.app import app_meta
 from backend.app import main as api_main
-from backend.app.models import FONTS, RenderParams, RenderParamsError, parse_params
+from backend.app.models import (
+    FONTS,
+    FRAME_RATES,
+    RenderParams,
+    RenderParamsError,
+    parse_params,
+)
+from backend.app.render import RESOLUTION_SIZES
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -209,17 +216,15 @@ def test_options_lists_the_font_whitelist_in_order(options: dict[str, Any]) -> N
     assert options["defaults"]["font"] == options["fonts"][0]
 
 
-def test_options_quality_presets_match_the_render_presets(options: dict[str, Any]) -> None:
-    assert [quality["id"] for quality in options["qualities"]] == ["preview", "hd"]
-    assert [(q["width"], q["height"], q["fps"]) for q in options["qualities"]] == [
-        (854, 480, 15),
-        (1920, 1080, 60),
-    ]
-    assert all(quality["extension"] == "mp4" for quality in options["qualities"])
-    assert all(
-        quality["resolution"] == f"{quality['width']}x{quality['height']}"
-        for quality in options["qualities"]
+def test_options_advertise_the_resolution_sizes_and_frame_rates(
+    options: dict[str, Any],
+) -> None:
+    """What the two selects offer is the table the renderer draws, not a second copy."""
+    assert [entry["id"] for entry in options["resolutions"]] == list(RESOLUTION_SIZES)
+    assert [(entry["width"], entry["height"]) for entry in options["resolutions"]] == list(
+        RESOLUTION_SIZES.values()
     )
+    assert options["frame_rates"] == list(FRAME_RATES)
 
 
 def test_options_limits_are_the_spec_numbers(options: dict[str, Any]) -> None:
@@ -246,7 +251,8 @@ def test_options_defaults_are_the_spec_defaults(options: dict[str, Any]) -> None
         "outline_color": "#000000",
         "outline_width": 0.0,
         "background": {"type": "solid", "color": "#000000"},
-        "quality": "preview",
+        "resolution": "480p",
+        "fps": 15,
     }
 
 
@@ -328,13 +334,21 @@ def test_only_advertised_animations_are_accepted(options: dict[str, Any]) -> Non
     assert excinfo.value.code == "animation_invalid"
 
 
-def test_only_advertised_qualities_are_accepted(options: dict[str, Any]) -> None:
-    for quality in options["qualities"]:
-        params = parse_params({**options["defaults"], "quality": quality["id"]})
-        assert params.quality == quality["id"]
+def test_only_advertised_resolutions_and_frame_rates_are_accepted(
+    options: dict[str, Any],
+) -> None:
+    for entry in options["resolutions"]:
+        params = parse_params({**options["defaults"], "resolution": entry["id"]})
+        assert params.resolution == entry["id"]
+    for rate in options["frame_rates"]:
+        params = parse_params({**options["defaults"], "fps": rate})
+        assert params.fps == rate
     with pytest.raises(RenderParamsError) as excinfo:
-        parse_params({**options["defaults"], "quality": "4k"})
-    assert excinfo.value.code == "quality_invalid"
+        parse_params({**options["defaults"], "resolution": "8k"})
+    assert excinfo.value.code == "resolution_invalid"
+    with pytest.raises(RenderParamsError) as excinfo:
+        parse_params({**options["defaults"], "fps": 144})
+    assert excinfo.value.code == "fps_invalid"
 
 
 # ------------------------------------------------------------------------- routing

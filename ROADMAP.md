@@ -104,6 +104,8 @@ Build in this order. Each task is one pull request unless noted. Tick the checkb
   Acceptance: the committed PNG is reproducible by running the script; a pytest test renders it and checks the result; the "default app icon" caveat is gone from both READMEs.
 - [x] **10.2 Repository banner**: `scripts/make_banner.py` composes the same "Mms" mark with the project name and tagline into `docs/banner.png` (1200x600), shown at the top of both READMEs and uploaded once to GitHub as the social preview (a settings-page step, done by the owner).
   Acceptance: the committed PNG is reproducible by running the script; a pytest test renders it and checks the result.
+- [x] **10.3 Browser mode documented for users**: both READMEs gained a "Run it in your browser" section telling anyone to clone the repo, install `requirements.txt`, run `python -m backend.app.main`, and open `http://127.0.0.1:8000/` — the same interface as the desktop app, still fully local.
+  Acceptance: the section exists in English and Indonesian, and the commands in it were run for real.
 
 ## Later ideas (not scheduled)
 

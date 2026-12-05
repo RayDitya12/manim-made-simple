@@ -149,7 +149,7 @@ Without that evidence the PR stays open with `needs-owner`, like any other.
 **Electron**
 
 - `contextIsolation: true`, `nodeIntegration: false`, strict CSP, no remote content.
-- The main process only spawns the backend, waits for `/api/health`, opens the window, and kills the child on quit (including crash paths).
+- The main process opens the window at once on the shipped splash page, spawns the backend, waits for `/api/health`, hands the window to the served UI, and kills the child on quit (including crash paths).
 
 ## 5. Security non-negotiables
 

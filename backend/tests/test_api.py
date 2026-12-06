@@ -21,6 +21,7 @@ import pytest
 from backend.app import app_meta
 from backend.app import main as api_main
 from backend.app.models import (
+    ANIMATIONS,
     FONTS,
     FRAME_RATES,
     RenderParams,
@@ -207,8 +208,8 @@ def test_options_identifies_the_app_from_the_single_meta_file(options: dict[str,
     assert options["app"] == {"name": raw["name"], "slug": raw["slug"]}
 
 
-def test_options_lists_the_three_animations(options: dict[str, Any]) -> None:
-    assert options["animations"] == ["write", "fade_in", "typewriter"]
+def test_options_lists_the_animation_catalogue(options: dict[str, Any]) -> None:
+    assert options["animations"] == list(ANIMATIONS)
 
 
 def test_options_lists_the_font_whitelist_in_order(options: dict[str, Any]) -> None:

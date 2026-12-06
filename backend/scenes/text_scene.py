@@ -41,12 +41,15 @@ from typing import Any
 
 import manimpango
 from manim import *
+from manim.utils.rate_functions import ease_out_back
 
 PARAMS_ENV_VAR = "MTS_PARAMS"
 FONTS_DIR = Path(__file__).resolve().parents[1] / "fonts"
 FONT_FILE_SUFFIX = ".ttf"
 
-ANIMATIONS: tuple[str, ...] = ("write", "fade_in", "typewriter")
+#: Filled from ``ANIMATION_BUILDERS`` further down, so the accepted ids and the
+#: builders can never drift apart.
+ANIMATIONS: tuple[str, ...] = ()
 RESOLUTIONS: tuple[str, ...] = ("360p", "480p", "720p", "1080p", "1440p", "2160p")
 FRAME_RATES: tuple[int, ...] = (15, 24, 30, 60, 120)
 BUNDLED_FONTS: tuple[str, ...] = (
@@ -364,16 +367,182 @@ def build_text(params: dict[str, Any]) -> Text:
     return text
 
 
+class _DirectionalFadeIn(FadeIn):
+    """A fade in that starts from an offset position, the way a slide in looks."""
+
+    def __init__(self, mobject: Text, offset: Any, **kwargs: Any) -> None:
+        super().__init__(mobject, **kwargs)
+        self.offset = offset
+        self.final_center = mobject.get_center().copy()
+
+    def begin(self) -> None:
+        super().begin()
+        self.mobject.shift(self.offset)
+
+    def interpolate_mobject(self, alpha: float) -> None:
+        super().interpolate_mobject(alpha)
+        self.mobject.move_to(interpolate(self.final_center + self.offset, self.final_center, alpha))
+
+
+#: Offsets far enough outside the frame that the text starts fully off screen.
+SLIDE_OFFSETS: dict[str, Any] = {
+    "slide_in_from_left": LEFT * 9.0,
+    "slide_in_from_right": RIGHT * 9.0,
+    "slide_in_from_bottom": DOWN * 5.5,
+    "slide_in_from_top": UP * 5.5,
+}
+
+
+def _text_cursor(text: Text) -> Line:
+    """A vertical bar as tall as the text, for the typing animations."""
+    half = text.height / 2
+    return Line(
+        UP * half + RIGHT * half * 0.35,
+        DOWN * half + RIGHT * half * 0.35,
+        stroke_width=max(4.0, text.height * 5),
+    )
+
+
+def _letters(text: Text) -> list[VGroup]:
+    return [sub for sub in text.submobjects if sub.width > 0 or sub.height > 0]
+
+
+def _letter_lag(count: int) -> float:
+    """Spread letter starts over most of the run, even for one long word."""
+    return 0.85 / max(count, 1)
+
+
+def _build_word_by_word(text: Text, run_time: float) -> Animation:
+    """Fit the word reveal into the requested duration.
+
+    ``AddTextWordByWord`` ignores ``run_time`` and derives its length from
+    ``time_per_char``, so the pace is what has to carry the duration.
+    """
+    words = list(text)
+    if not words:
+        return AddTextWordByWord(text, run_time=run_time)
+    pauses = sum(0.005 * len(word) ** 1.5 for word in words)
+    chars = sum(len(word) for word in words)
+    time_per_char = max((run_time - pauses) / chars, 0.02)
+    return AddTextWordByWord(text, time_per_char=time_per_char)
+
+
+def _build_type_cursor(text: Text, run_time: float) -> Animation:
+    return TypeWithCursor(
+        text,
+        cursor=_text_cursor(text),
+        leave_cursor_on=False,
+        run_time=run_time,
+    )
+
+
+def _build_slide(animation_id: str) -> Any:
+    def build(text: Text, run_time: float) -> Animation:
+        return _DirectionalFadeIn(text, SLIDE_OFFSETS[animation_id], run_time=run_time)
+
+    return build
+
+
+def _build_letters_pop(text: Text, run_time: float) -> Animation:
+    letters = _letters(text)
+    return LaggedStart(
+        *[GrowFromCenter(letter) for letter in letters],
+        lag_ratio=_letter_lag(len(letters)),
+        run_time=run_time,
+        introducer=True,
+    )
+
+
+def _build_letters_rise(text: Text, run_time: float) -> Animation:
+    letters = _letters(text)
+    return LaggedStart(
+        *[_DirectionalFadeIn(letter, DOWN * 0.6) for letter in letters],
+        lag_ratio=_letter_lag(len(letters)),
+        run_time=run_time,
+        introducer=True,
+    )
+
+
+def _build_fade_then_flash(text: Text, run_time: float) -> Animation:
+    return LaggedStart(
+        FadeIn(text, run_time=0.55 * run_time),
+        Flash(
+            point=text.get_center(),
+            line_length=0.45,
+            flash_radius=text.width * 0.55 + 0.6,
+            run_time=0.5 * run_time,
+        ),
+        lag_ratio=0.7,
+        run_time=run_time,
+        introducer=True,
+    )
+
+
+def _build_fade_then_circumscribe(text: Text, run_time: float) -> Animation:
+    return LaggedStart(
+        FadeIn(text, run_time=0.5 * run_time),
+        Circumscribe(text, run_time=0.55 * run_time),
+        lag_ratio=0.6,
+        run_time=run_time,
+        introducer=True,
+    )
+
+
+def _build_wiggle_in(text: Text, run_time: float) -> Animation:
+    return LaggedStart(
+        FadeIn(text, run_time=0.45 * run_time),
+        Wiggle(text, n_wiggles=2, run_time=0.6 * run_time),
+        lag_ratio=0.65,
+        run_time=run_time,
+        introducer=True,
+    )
+
+
+def _build_bounce_in(text: Text, run_time: float) -> Animation:
+    return GrowFromCenter(text, run_time=run_time, rate_func=ease_out_back)
+
+
+def _build_grow_edge(edge: Any) -> Any:
+    def build(text: Text, run_time: float) -> Animation:
+        return GrowFromEdge(text, edge, run_time=run_time)
+
+    return build
+
+
+#: The one place that maps an animation id onto its Manim animation.
+ANIMATION_BUILDERS: dict[str, Any] = {
+    "write": lambda text, run_time: Write(text, run_time=run_time),
+    "typewriter": lambda text, run_time: AddTextLetterByLetter(text, run_time=run_time),
+    "word_by_word": _build_word_by_word,
+    "type_cursor": _build_type_cursor,
+    "draw_border": lambda text, run_time: DrawBorderThenFill(text, run_time=run_time),
+    "fade_in": lambda text, run_time: FadeIn(text, run_time=run_time),
+    **{name: _build_slide(name) for name in SLIDE_OFFSETS},
+    "grow_from_center": lambda text, run_time: GrowFromCenter(text, run_time=run_time),
+    "bounce_in": _build_bounce_in,
+    "grow_from_bottom": _build_grow_edge(DOWN),
+    "grow_from_top": _build_grow_edge(UP),
+    "grow_from_left": _build_grow_edge(LEFT),
+    "grow_from_right": _build_grow_edge(RIGHT),
+    "spin_in": lambda text, run_time: SpinInFromNothing(text, run_time=run_time),
+    "spiral_in": lambda text, run_time: SpiralIn(text, run_time=run_time),
+    "letters_pop": _build_letters_pop,
+    "letters_rise": _build_letters_rise,
+    "fade_then_flash": _build_fade_then_flash,
+    "fade_then_circumscribe": _build_fade_then_circumscribe,
+    "wiggle_in": _build_wiggle_in,
+}
+
+
+ANIMATIONS = tuple(ANIMATION_BUILDERS)
+
+
 def build_animation(text: Text, params: dict[str, Any]) -> Animation:
     """Map the design animation ids onto their Manim animations."""
-    run_time = params["animation_duration"]
-    if params["animation"] == "write":
-        return Write(text, run_time=run_time)
-    if params["animation"] == "fade_in":
-        return FadeIn(text, run_time=run_time)
-    if params["animation"] == "typewriter":
-        return AddTextLetterByLetter(text, run_time=run_time)
-    raise ParamsError("animation_invalid", f"unsupported animation {params['animation']!r}.")
+    builder = ANIMATION_BUILDERS.get(params["animation"])
+    if builder is None:
+        raise ParamsError("animation_invalid", f"unsupported animation {params['animation']!r}.")
+    return builder(text, params["animation_duration"])
 
 
 class MmsTextScene(Scene):

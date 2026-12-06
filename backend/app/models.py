@@ -36,7 +36,31 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
-Animation = Literal["write", "fade_in", "typewriter"]
+Animation = Literal[
+    "write",
+    "typewriter",
+    "word_by_word",
+    "type_cursor",
+    "draw_border",
+    "fade_in",
+    "slide_in_from_left",
+    "slide_in_from_right",
+    "slide_in_from_bottom",
+    "slide_in_from_top",
+    "grow_from_center",
+    "bounce_in",
+    "grow_from_bottom",
+    "grow_from_top",
+    "grow_from_left",
+    "grow_from_right",
+    "spin_in",
+    "spiral_in",
+    "letters_pop",
+    "letters_rise",
+    "fade_then_flash",
+    "fade_then_circumscribe",
+    "wiggle_in",
+]
 Resolution = Literal["360p", "480p", "720p", "1080p", "1440p", "2160p"]
 FrameRate = Literal[15, 24, 30, 60, 120]
 FontId = Literal[

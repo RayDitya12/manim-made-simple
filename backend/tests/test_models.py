@@ -18,6 +18,34 @@ _ROOT = Path(__file__).resolve().parents[2]
 _MODELS_PATH = _ROOT / "backend" / "app" / "models.py"
 _SCENE_PATH = _ROOT / "backend" / "scenes" / "text_scene.py"
 
+#: The published animation catalogue. Pinned here on purpose: adding, removing, or
+#: renaming an id is an API change and must fail this test first.
+EXPECTED_ANIMATIONS = (
+    "write",
+    "typewriter",
+    "word_by_word",
+    "type_cursor",
+    "draw_border",
+    "fade_in",
+    "slide_in_from_left",
+    "slide_in_from_right",
+    "slide_in_from_bottom",
+    "slide_in_from_top",
+    "grow_from_center",
+    "bounce_in",
+    "grow_from_bottom",
+    "grow_from_top",
+    "grow_from_left",
+    "grow_from_right",
+    "spin_in",
+    "spiral_in",
+    "letters_pop",
+    "letters_rise",
+    "fade_then_flash",
+    "fade_then_circumscribe",
+    "wiggle_in",
+)
+
 
 def _load(name: str, path: Path) -> Any:
     spec = importlib.util.spec_from_file_location(name, str(path))
@@ -101,7 +129,7 @@ def test_the_validated_result_is_plain_json(models: Any) -> None:
 
 
 def test_options_lists_are_derived_from_the_models(models: Any) -> None:
-    assert models.ANIMATIONS == ("write", "fade_in", "typewriter")
+    assert models.ANIMATIONS == EXPECTED_ANIMATIONS
     assert models.RESOLUTIONS == ("360p", "480p", "720p", "1080p", "1440p", "2160p")
     assert models.FRAME_RATES == (15, 24, 30, 60, 120)
     assert models.FONTS[0] == "Inter"
@@ -346,7 +374,11 @@ def test_validated_params_pass_the_template_validator(models: Any, scene: Any) -
     assert scene.validate_params(dumped) == dumped
 
 
-@pytest.mark.parametrize("animation", ["write", "fade_in", "typewriter"])
+@pytest.mark.parametrize("animation", EXPECTED_ANIMATIONS)
 def test_both_layers_share_the_animation_ids(models: Any, scene: Any, animation: str) -> None:
     assert models.parse_params({"animation": animation}).animation == animation
     assert scene.validate_params({"animation": animation})["animation"] == animation
+
+
+def test_template_catalogue_matches_the_models_list(models: Any, scene: Any) -> None:
+    assert scene.ANIMATIONS == models.ANIMATIONS

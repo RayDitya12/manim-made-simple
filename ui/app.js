@@ -707,7 +707,10 @@ function buildPresetField() {
   }
   select.value = selectedPreset;
 
-  select.addEventListener("change", () => {
+  // ``input``, not ``change``: a native commit fires ``input`` first, and the form-level
+  // ``input`` listener below would otherwise reset this select back to "Custom" before the
+  // preset ever applies. The first user event is the one that has to set ``selectedPreset``.
+  select.addEventListener("input", () => {
     const preset = presets.find((entry) => entry.id === select.value);
     if (!preset) {
       selectedPreset = "";

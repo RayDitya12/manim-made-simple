@@ -23,6 +23,33 @@ _SCENE_PATH = _ROOT / "backend" / "scenes" / "text_scene.py"
 _PREVIEW_SIZE = (854, 480)
 _PREVIEW_FPS = 15
 
+#: Pinned independently of ``backend/app/models.py``; see the same list there.
+EXPECTED_ANIMATIONS = (
+    "write",
+    "typewriter",
+    "word_by_word",
+    "type_cursor",
+    "draw_border",
+    "fade_in",
+    "slide_in_from_left",
+    "slide_in_from_right",
+    "slide_in_from_bottom",
+    "slide_in_from_top",
+    "grow_from_center",
+    "bounce_in",
+    "grow_from_bottom",
+    "grow_from_top",
+    "grow_from_left",
+    "grow_from_right",
+    "spin_in",
+    "spiral_in",
+    "letters_pop",
+    "letters_rise",
+    "fade_then_flash",
+    "fade_then_circumscribe",
+    "wiggle_in",
+)
+
 
 @pytest.fixture(scope="module")
 def scene():
@@ -67,9 +94,23 @@ def test_output_is_a_complete_validated_copy(scene) -> None:
     assert raw == {"text": "Hi", "animation": "fade_in"}, "the input must not be mutated"
 
 
-@pytest.mark.parametrize("animation", ["write", "fade_in", "typewriter"])
-def test_all_three_animations_are_accepted(scene, animation: str) -> None:
+@pytest.mark.parametrize("animation", EXPECTED_ANIMATIONS)
+def test_every_animation_id_is_accepted(scene, animation: str) -> None:
     assert scene.validate_params({"animation": animation})["animation"] == animation
+
+
+def test_animation_ids_match_the_pinned_catalogue(scene) -> None:
+    assert scene.ANIMATIONS == EXPECTED_ANIMATIONS
+
+
+@pytest.mark.parametrize("animation", EXPECTED_ANIMATIONS)
+def test_every_animation_id_builds_a_real_animation(scene, animation: str) -> None:
+    """Each id maps onto a constructed Manim animation, none falls through."""
+    params = scene.validate_params({"animation": animation, "animation_duration": 1.5})
+    text = scene.build_text(params)
+    animation_object = scene.build_animation(text, params)
+    assert isinstance(animation_object, scene.Animation)
+    assert animation_object.run_time == pytest.approx(1.5)
 
 
 def test_transparent_background_is_accepted_without_color(scene) -> None:
@@ -239,7 +280,9 @@ def test_file_with_unknown_field_is_refused(scene, tmp_path: Path) -> None:
 # ------------------------------------------------------------------ renders
 
 
-def _render(tmp_path: Path, params: dict[str, Any], name: str) -> Path:
+def _render(
+    tmp_path: Path, params: dict[str, Any], name: str, size: tuple[int, int] = _PREVIEW_SIZE
+) -> Path:
     """Run the real Manim CLI on ``params`` and return the preview-quality MP4."""
     params_path = tmp_path / f"{name}.json"
     params_path.write_text(json.dumps(params), encoding="utf-8")
@@ -251,7 +294,7 @@ def _render(tmp_path: Path, params: dict[str, Any], name: str) -> Path:
         "manim",
         "render",
         "-r",
-        f"{_PREVIEW_SIZE[0]},{_PREVIEW_SIZE[1]}",
+        f"{size[0]},{size[1]}",
         "--fps",
         str(_PREVIEW_FPS),
         "--disable_caching",
@@ -327,6 +370,31 @@ def test_each_animation_renders_a_preview_mp4(render_dir: Path, animation: str) 
     assert _count(frames[half], _rgb("#FFFFFF")) < _count(frames[-1], _rgb("#FFFFFF")), (
         f"{animation} must reveal the text over time"
     )
+
+
+@pytest.mark.parametrize("animation", EXPECTED_ANIMATIONS)
+def test_every_animation_renders_visible_text(render_dir: Path, animation: str) -> None:
+    """Each id produces a full-length clip that ends with the text on screen.
+
+    Checked at 640x360 to keep the whole catalogue affordable; the frame-count
+    bound is what a 1.5-second clip at 15 fps must reach.
+    """
+    video = _render(
+        render_dir,
+        {
+            "text": "Catalogue",
+            "animation": animation,
+            "animation_duration": 1.0,
+            "hold_duration": 0.5,
+            "text_color": "#FFFFFF",
+            "background": {"type": "solid", "color": "#000000"},
+        },
+        f"all_{animation}",
+        size=(640, 360),
+    )
+    frames = _video_frames(video)
+    assert len(frames) >= 20, f"{animation} rendered too short: {len(frames)} frames"
+    assert _count(frames[-1], _rgb("#FFFFFF")) > 500, f"{animation}: text not visible at the end"
 
 
 def test_solid_background_color_is_rendered(render_dir: Path) -> None:

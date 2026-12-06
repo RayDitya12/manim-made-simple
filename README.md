@@ -70,13 +70,16 @@ After copying the app to Applications, macOS will refuse the first launch:
 
 ## Using the app
 
-Type your text, pick an animation, font, size, colours, and a background (solid,
-transparent, or a two-colour gradient), then choose an output size: the
+Type your text, pick one of 23 text animations, a font, size, colours, and a
+background (solid, transparent, or a two-colour gradient), then choose an output
+size: the
 **Resolution** and **Frame rate** dropdowns span 360p to 2160p (4K) and 15 to
 120 fps. Press **Generate** and the clip plays in the window at exactly those
 settings; tweak anything and render again, or press **Download** to save the
 same file. The **Preset** dropdown fills the form with ready-made styles (intro
-title, lower third, subtitle). Your last settings are remembered between runs,
+title, lower third, subtitle). Seven fonts ship with the app, and the font
+dropdown also lists every font installed on your computer, grouped so you can
+tell the two apart. Your last settings are remembered between runs,
 and the interface follows your system language, with English/Indonesian and
 light/dark switches in the header.
 

@@ -70,13 +70,16 @@ Setelah menyalin aplikasinya ke Applications, macOS akan menolak peluncuran pert
 
 ## Cara memakai aplikasinya
 
-Ketik teks Anda, pilih animasi, font, ukuran, warna, dan latar (solid, transparan,
-atau gradasi dua warna), lalu tentukan ukuran keluaran: dropdown **Resolusi** dan
+Ketik teks Anda, pilih satu dari 23 animasi teks, font, ukuran, warna, dan latar
+(solid, transparan, atau gradasi dua warna), lalu tentukan ukuran keluaran:
+dropdown **Resolusi** dan
 **Laju bingkai** membentang dari 360p sampai 2160p (4K) dan 15 sampai 120 fps.
 Tekan **Buat** dan klip diputar di jendela persis dengan pengaturan itu; ubah
 apa pun dan render ulang, atau tekan **Unduh** untuk menyimpan berkas yang
 sama. Dropdown **Preset** mengisi formulir dengan gaya siap pakai (intro judul,
-lower third, subtitle). Pengaturan terakhir Anda diingat antar jalankan, dan
+lower third, subtitle). Tujuh font sudah ikut terpasang, dan dropdown font juga
+mendaftarkan semua font yang terpasang di komputer Anda, dikelompokkan supaya
+keduanya mudah dibedakan. Pengaturan terakhir Anda diingat antar jalankan, dan
 antarmuka mengikuti bahasa sistem, dengan pengalih Inggris/Indonesia dan
 terang/gelap di kepala halaman.
 

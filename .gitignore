@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Node / Electron
+node_modules/
+desktop/dist/
+desktop/out/
+
+# Build & runtime artifacts (never committed)
+resources/
+media/
+outputs/
+*.mp4
+*.webm
+*.mov
+*.log
+
+# The splash clip is a shipped app asset, not a render output:
+# reproducible with scripts/make_splash.py, like the icon and the banner.
+!desktop/assets/splash.mp4
+
+# Downloads from scripts/
+downloads/
+
+# Editors / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
+
+# Secrets / env
+.env
+.env.*

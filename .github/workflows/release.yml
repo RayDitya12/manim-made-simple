@@ -1,0 +1,293 @@
+# The release: installers for a version tag.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "An existing version tag to build and publish, e.g. v0.1.0-rc1"
+        required: true
+        type: string
+
+# Reading the repository is all the build jobs need; only the publish job writes, and it asks
+# for that permission on its own.
+permissions:
+  contents: read
+
+# A release is not a check that may be thrown away halfway: a newer push to the same tag
+# builds alongside the old one rather than cancelling it.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || github.event.inputs.tag }}
+
+jobs:
+  # The gate. scripts/release_version.py refuses a tag whose number is not already committed in
+  # app_meta.json, desktop/package.json and pyproject.toml, so nothing below runs an hour of
+  # builds to produce installers whose version no file in the tagged commit agrees with. Its
+  # three key=value lines are the outputs the rest of the workflow reads.
+  version:
+    name: check the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      name: ${{ steps.tag.outputs.release_name }}
+      version: ${{ steps.tag.outputs.release_version }}
+      prerelease: ${{ steps.tag.outputs.release_prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Read the version off the tag
+        id: tag
+        run: python scripts/release_version.py "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+
+  # Both official platforms of the design fetch the payload first, render
+  # one real video through it (the same proasks of macOS), and only then let
+  # electron-builder assemble what is on disk. An installer built without that render would
+  # still look green.
+  windows:
+    name: windows installer
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Fetch the bundled Python and FFmpeg
+        run: python scripts/fetch_runtimes.py --platform windows
+
+      - name: Render one video with the bundled interpreter
+        run: |
+          resources/python/python.exe scripts/smoke_render.py --dest media/smoke
+          ls -l media/smoke
+
+      - name: Build the NSIS installer
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:win
+          ls -l dist
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-windows
+          path: desktop/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  linux:
+    name: linux AppImage
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      # The bundled interpreter compiles pycairo and manimpango, which publish no Linux wheel,
+      # and the finished AppImage asks the machine for Cairo and Pango anyway (README, Linux
+      # AppImage section), so the headers belong here rather than inside the payload.
+      - name: Install the headers the compile needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libcairo2-dev libpango1.0-dev
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Fetch the bundled Python and FFmpeg
+        run: python scripts/fetch_runtimes.py --platform linux
+
+      - name: Render one video with the bundled interpreter
+        run: |
+          resources/python/bin/python3 scripts/smoke_render.py --dest media/smoke
+          ls -l media/smoke
+
+      - name: Build the AppImage
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:linux
+          ls -l dist
+
+      - name: Upload the AppImage
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-linux
+          path: desktop/dist/*.AppImage
+          if-no-files-found: error
+          retention-days: 30
+
+  # macOS is experimental (the design) and allowed to fail, exactly as in macos.yml: a
+  # broken Apple build must never hold up the Windows and Linux installers. That is what the
+  # `continue-on-error` below buys, and the release job tolerates the missing artifacts.
+  # The payload audit of macos.yml (otool, the encoder's configuration) is not repeated here.
+  macos:
+    name: dmg (${{ matrix.arch }})
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: true
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: macos-arm64
+            runner: macos-26
+          - arch: x64
+            target: macos-x64
+            runner: macos-26-intel
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install Cairo for the pycairo build
+        run: |
+          brew install cairo pkg-config
+          echo "PKG_CONFIG_PATH=$(brew --prefix)/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
+
+      - name: Fetch the bundled Python and FFmpeg
+        run: python scripts/fetch_runtimes.py --platform ${{ matrix.target }}
+
+      - name: Render one video with the bundled interpreter
+        run: |
+          resources/python/bin/python3 scripts/smoke_render.py --dest media/smoke
+          ls -l media/smoke
+
+      - name: Build the disk image
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run build:mac:${{ matrix.arch }}
+          ls -l dist
+
+      - name: Upload the disk image
+        uses: actions/upload-artifact@v7
+        with:
+          name: installer-mac-${{ matrix.arch }}
+          path: desktop/dist/*.dmg
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: publish the release
+    needs: [version, windows, linux, macos]
+    # `always()` is what makes the design's "never block a release because the macOS build
+    # fails" hold: a job that fails or is cancelled would otherwise skip every job that needs it,
+    # so the conditions below name the three results a release actually depends on.
+    if: ${{ always() && needs.version.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: installers
+
+      # The acceptance is a release carrying the Windows and Linux installers, so
+      # their absence is a failure rather than a release nobody asked for. macOS is not checked:
+      # The design says never block a release on it.
+      - name: The official platforms must both have arrived
+        run: |
+          ls -l installers
+          ls installers/*-win-*.exe > /dev/null
+          ls installers/*-linux-*.AppImage > /dev/null
+
+      - name: Write the notes
+        env:
+          APP_NAME: ${{ needs.version.outputs.name }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          {
+            echo "# $APP_NAME $VERSION"
+            echo
+            if [ "$PRERELEASE" = "true" ]; then
+              echo "A prerelease build: the same installers, published for testing."
+              echo
+            fi
+            echo "Installers built by \`.github/workflows/release.yml\` on the commit tagged \`$RELEASE_TAG\`."
+            echo
+            echo "## Files"
+            echo
+            echo "| File | Platform | Size |"
+            echo "| --- | --- | --- |"
+            for file in installers/*; do
+              name=$(basename "$file")
+              case "$name" in
+                *-win-*) label="Windows 10/11 x64 (official)" ;;
+                *-linux-*) label="Linux x64 (official)" ;;
+                *-mac-*) label="macOS (experimental, unsigned)" ;;
+                *) label="built by this workflow" ;;
+              esac
+              echo "| \`$name\` | $label | $(du -h "$file" | cut -f1) |"
+            done
+            echo
+            echo "## Before you install"
+            echo
+            echo "- Nothing here is code-signed. Windows SmartScreen warns on the first run and"
+            echo "  some antivirus tools flag unsigned installers; macOS needs System Settings >"
+            echo "  Privacy & Security > Open Anyway. See the README for both."
+            echo "- The Linux AppImage needs the system's Cairo, Pango and GTK, which anything"
+            echo "  that can show a window already has. Without FUSE2, run it with"
+            echo "  \`--appimage-extract-and-run\`."
+            echo "- Rendered videos go to the per-user data folder and survive an uninstall."
+            echo "- macOS is experimental and untested by the people who build it."
+            echo
+            echo "This project is independent. It is not affiliated with or endorsed by the"
+            echo "Manim Community, Grant Sanderson, or 3Blue1Brown."
+          } > notes.md
+          cat notes.md
+
+      # This job has no checkout on purpose: the files it publishes are the artifacts, not the
+      # sources. `gh` has to be told which repository that means, because without a local `.git`
+      # it asks git and dies on "failed to run git: fatal: not a git repository" -- which is what
+      # the first run of this workflow did, after four green build jobs.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          APP_NAME: ${{ needs.version.outputs.name }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          flags=(--verify-tag --title "$APP_NAME $VERSION" --notes-file notes.md)
+          if [ "$PRERELEASE" = "true" ]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" "${flags[@]}" installers/*
+          gh release view "$RELEASE_TAG"

@@ -1,0 +1,36 @@
+<!doctype html>
+<!-- The window's first page: shown the moment the shell starts, while the
+     backend still boots. It carries no script and no network access of its own -- one local
+     clip, its still fallback, and the app's name, which is a proper noun in both supported
+     languages, so this page needs no i18n. The clip is a real render of "Mms" made by the
+     app's own pipeline (scripts/make_splash.py) and plays once; its last frame is the fully
+     written name, which is what stays on screen until the app page replaces it. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Everything here is a file next to this one; nothing may be fetched or executed. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; media-src 'self'; img-src 'self'; style-src 'self'; script-src 'none'"
+    />
+    <link rel="stylesheet" href="splash.css" />
+    <title>Manim Made Simple</title>
+  </head>
+  <body>
+    <main class="splash">
+      <!-- Muted and attribute-driven, so it starts without a gesture or a script; no loop:
+           the animation plays once per launch, exactly as the owner asked. -->
+      <video
+        class="mark"
+        src="assets/splash.mp4"
+        autoplay
+        muted
+        playsinline
+      ></video>
+      <!-- The same render's last frame, swapped in by CSS for prefers-reduced-motion.
+           Decorative: the name below says what this is. -->
+      <img class="mark-still" src="assets/splash-still.png" alt="" />
+      <p class="name">Manim Made Simple</p>
+    </main>
+  </body>
+</html>

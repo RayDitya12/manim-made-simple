@@ -1,0 +1,84 @@
+{
+  "appId": "com.manim-made-simple.manim-made-simple",
+  "productName": "Manim Made Simple",
+  "copyright": "Manim Made Simple contributors",
+  "directories": {
+    "output": "dist"
+  },
+  "publish": null,
+  "asar": true,
+  "npmRebuild": false,
+  "files": [
+    "main.js",
+    "preload.js",
+    "runtime.js",
+    "security.js",
+    "package.json",
+    "splash.html",
+    "splash.css",
+    "assets/**"
+  ],
+  "extraResources": [
+    { "from": "../app_meta.json", "to": "app_meta.json" },
+    {
+      "from": "../backend",
+      "to": "backend",
+      "filter": ["**/*", "!tests/**", "!**/__pycache__/**"]
+    },
+    { "from": "../scripts/check_env.py", "to": "scripts/check_env.py" },
+    { "from": "../ui", "to": "ui" },
+    { "from": "../resources/python", "to": "python" },
+    { "from": "../resources/manifest.json", "to": "manifest.json" }
+  ],
+  "win": {
+    "target": [{ "target": "nsis", "arch": ["x64"] }],
+    "extraResources": [
+      {
+        "from": "../resources/ffmpeg/bin/ffmpeg.exe",
+        "to": "ffmpeg/bin/ffmpeg.exe"
+      }
+    ]
+  },
+  "linux": {
+    "target": [{ "target": "AppImage", "arch": ["x64"] }],
+    "executableName": "manim-made-simple",
+    "category": "AudioVideo",
+    "description": "Create animated text videos in Manim style, no coding needed",
+    "extraResources": [
+      {
+        "from": "../resources/ffmpeg/bin/ffmpeg",
+        "to": "ffmpeg/bin/ffmpeg"
+      }
+    ]
+  },
+  "mac": {
+    "target": [{ "target": "dmg", "arch": ["arm64", "x64"] }],
+    "category": "public.app-category.video",
+    "executableName": "manim-made-simple",
+    "identity": null,
+    "extraResources": [
+      {
+        "from": "../resources/ffmpeg/bin/ffmpeg",
+        "to": "ffmpeg/bin/ffmpeg"
+      }
+    ]
+  },
+  "dmg": {
+    "artifactName": "manim-made-simple-${version}-mac-${arch}.${ext}"
+  },
+  "appImage": {
+    "artifactName": "manim-made-simple-${version}-linux-${arch}.${ext}"
+  },
+  "nsis": {
+    "oneClick": false,
+    "perMachine": false,
+    "allowElevation": false,
+    "allowToChangeInstallationDirectory": false,
+    "createDesktopShortcut": "always",
+    "createStartMenuShortcut": true,
+    "deleteAppDataOnUninstall": false,
+    "runAfterFinish": false,
+    "shortcutName": "Manim Made Simple",
+    "artifactName": "manim-made-simple-${version}-win-${arch}.${ext}"
+  }
+}

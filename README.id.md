@@ -12,7 +12,7 @@ tersedia dalam bahasa Inggris dan Indonesia, dan mengikuti bahasa sistem Anda.
 Proyek ini independen. Tidak berafiliasi dengan dan tidak didukung oleh
 Manim Community, Grant Sanderson, atau 3Blue1Brown.
 
-![Manim Made Simple beraksi: mengisi formulir, merender, dan menonton hasilnya](https://github.com/RayDitya12/manim-made-simple/releases/download/v0.1.0/mms-demo.mp4)
+https://github.com/user-attachments/assets/c2f76fbb-ea78-47cc-93d5-cc979a6e8b6b
 
 ## Unduh dan pasang
 

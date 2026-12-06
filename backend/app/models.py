@@ -11,10 +11,12 @@ English ``message`` is the fallback, and ``params`` holds the numbers a
 translated sentence needs (limits, counts). No raw user input is put in a
 message.
 
-``font`` takes ids from the documented whitelist, which is the set of fonts
-bundled in ``backend/fonts/`` with their OFL texts. This layer is stricter than the
-template: ``font`` has to be a whitelisted id, so ``""`` and ``null`` are rejected
-rather than read as "whatever the system default is".
+``font`` is any font family name: the curated ids bundled in ``backend/fonts/``
+with their OFL texts, or a family installed on this machine. This layer checks the
+shape of the name (non-empty, bounded, no control characters), the same rules the
+template applies; ``/api/render`` additionally refuses names this machine cannot
+render, using the list from :mod:`backend.app.fonts`, so a made-up name fails at
+the API instead of silently rendering in the default face.
 """
 
 from __future__ import annotations
@@ -63,6 +65,8 @@ Animation = Literal[
 ]
 Resolution = Literal["360p", "480p", "720p", "1080p", "1440p", "2160p"]
 FrameRate = Literal[15, 24, 30, 60, 120]
+#: The curated, bundled families. Every entry is a valid ``font`` value and is
+#: registered with Pango before a render; installed families are valid too.
 FontId = Literal[
     "Inter",
     "Poppins",
@@ -72,6 +76,8 @@ FontId = Literal[
     "Bebas Neue",
     "Fira Code",
 ]
+
+FONT_NAME_MAX_CHARS = 64
 
 ANIMATIONS: tuple[str, ...] = get_args(Animation)
 RESOLUTIONS: tuple[str, ...] = get_args(Resolution)
@@ -231,7 +237,7 @@ class RenderParams(BaseModel):
         ge=HOLD_DURATION_RANGE[0],
         le=HOLD_DURATION_RANGE[1],
     )
-    font: FontId = FONTS[0]
+    font: str = FONTS[0]
     font_size: int = Field(
         FONT_SIZE_DEFAULT,
         ge=FONT_SIZE_RANGE[0],
@@ -248,6 +254,28 @@ class RenderParams(BaseModel):
     background: Background = Field(default_factory=Background)
     resolution: Resolution = RESOLUTION_DEFAULT
     fps: Annotated[FrameRate, BeforeValidator(_fps_validator)] = FRAME_RATE_DEFAULT
+
+    @field_validator("font")
+    @classmethod
+    def _check_font(cls, value: str) -> str:
+        """Name shape only; presence on this machine is the API's job."""
+        if not value.strip():
+            raise PydanticCustomError(
+                "font_invalid",
+                "font must name a font family.",
+            )
+        if len(value) > FONT_NAME_MAX_CHARS:
+            raise PydanticCustomError(
+                "font_invalid",
+                f"font must be at most {FONT_NAME_MAX_CHARS} characters.",
+                {"max": FONT_NAME_MAX_CHARS, "got": len(value)},
+            )
+        if any(unicodedata.category(char) == "Cc" for char in value):
+            raise PydanticCustomError(
+                "font_invalid",
+                "font may not contain control characters.",
+            )
+        return value
 
     @field_validator("text")
     @classmethod
@@ -296,6 +324,7 @@ _CUSTOM_CODES = frozenset(
         "text_too_long",
         "too_many_lines",
         "text_control_character",
+        "font_invalid",
         "animation_duration_invalid",
         "hold_duration_invalid",
         "outline_width_invalid",

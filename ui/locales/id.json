@@ -127,6 +127,7 @@
   "error.hold_duration_invalid": "Durasi tahan harus berupa angka dalam detik. Ketik di kolomnya.",
   "error.hold_duration_out_of_range": "Durasi tahan harus antara {min} dan {max} detik. Perpendek lalu coba lagi.",
   "error.font_invalid": "Font itu tidak bisa dipakai aplikasi ini. Pilih salah satu dari daftar lalu coba lagi.",
+  "error.font_unavailable": "Font itu tidak terpasang di komputer ini dan bukan salah satu font bawaan. Pilih font lain lalu coba lagi.",
   "error.font_size_invalid": "Ukuran teks harus berupa angka bulat. Ketik 96, bukan 96,5.",
   "error.font_size_out_of_range": "Ukuran teks harus antara {min} dan {max}. Ubah lalu coba lagi.",
   "error.text_color_invalid": "Warna teks harus berupa warna hex seperti #1A2B3C. Pilih ulang warnanya.",

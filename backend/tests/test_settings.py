@@ -220,7 +220,7 @@ def test_params_stored_by_another_version_are_dropped(tmp_path: Path) -> None:
     directory = tmp_path / "data"
     directory.mkdir()
     (directory / settings.SETTINGS_FILE_NAME).write_text(
-        json.dumps({"locale": "en", "params": {"font": "Nonexistent Font"}}), "utf-8"
+        json.dumps({"locale": "en", "params": {"animation": "explode"}}), "utf-8"
     )
     loaded = settings.load(directory)
     assert loaded == {"locale": "en"}

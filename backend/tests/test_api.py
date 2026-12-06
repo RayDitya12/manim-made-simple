@@ -322,8 +322,14 @@ def test_only_advertised_fonts_are_accepted(options: dict[str, Any]) -> None:
     for font in options["fonts"]:
         assert parse_params({**options["defaults"], "font": font}).font == font
     with pytest.raises(RenderParamsError) as excinfo:
-        parse_params({**options["defaults"], "font": "Comic Sans MS"})
+        parse_params({**options["defaults"], "font": ""})
     assert excinfo.value.code == "font_invalid"
+
+
+def test_any_family_name_parses_until_the_machine_is_asked(options: dict[str, Any]) -> None:
+    """Shape lives here; whether the font exists on this PC is decided at /api/render."""
+    for name in ("Comic Sans MS", "inter", "Noto Sans JP"):
+        assert parse_params({**options["defaults"], "font": name}).font == name
 
 
 def test_only_advertised_animations_are_accepted(options: dict[str, Any]) -> None:
@@ -363,6 +369,62 @@ def test_endpoints_are_looked_up_under_the_api_prefix(client: Any) -> None:
 def test_unknown_and_unprefixed_paths_are_not_found(client: Any) -> None:
     assert asgi_get(client, "/health")[0] == 404
     assert asgi_get(client, "/api/nope")[0] == 404
+
+
+def asgi_post(app: Any, path: str, body: dict[str, Any]) -> tuple[int, Any]:
+    """Send one JSON POST through the app's ASGI interface."""
+    payload = json.dumps(body).encode("utf-8")
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode("ascii"),
+        "query_string": b"",
+        "root_path": "",
+        "headers": [
+            (b"host", b"127.0.0.1"),
+            (b"content-type", b"application/json"),
+            (b"content-length", str(len(payload)).encode("ascii")),
+        ],
+        "client": ("127.0.0.1", 54321),
+        "server": ("127.0.0.1", 8000),
+    }
+    status: dict[str, int] = {}
+    received = bytearray()
+
+    async def receive() -> dict[str, Any]:
+        return {"type": "http.request", "body": payload, "more_body": False}
+
+    async def send(message: dict[str, Any]) -> None:
+        if message["type"] == "http.response.start":
+            status["code"] = int(message["status"])
+        elif message["type"] == "http.response.body":
+            received.extend(message.get("body", b""))
+
+    asyncio.run(app(scope, receive, send))
+    return status.get("code", 0), json.loads(bytes(received) or b"null")
+
+
+def test_fonts_endpoint_lists_bundled_and_installed(client: Any) -> None:
+    status, body = asgi_get(client, "/api/fonts")
+    assert status == 200
+    assert body["bundled"] == list(FONTS)
+    assert isinstance(body["system"], list)
+    assert body["system"] == sorted(body["system"])
+
+
+def test_render_refuses_a_font_this_machine_lacks(client: Any) -> None:
+    """The request must end at the gate, with no job submitted and no silent fallback."""
+    status, body = asgi_post(
+        client,
+        "/api/render",
+        {"text": "Ghost font", "font": "Definitely Not A Font 9000"},
+    )
+    assert status == 422
+    assert body["error"]["code"] == "font_unavailable"
 
 
 def test_the_render_endpoint_takes_post_only(client: Any) -> None:

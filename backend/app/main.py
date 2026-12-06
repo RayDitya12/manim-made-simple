@@ -65,7 +65,7 @@ from typing import Any
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, Response
 
-from backend.app import app_meta, cache, data_dir, jobs, security, settings, videos, webui
+from backend.app import app_meta, cache, data_dir, fonts, jobs, security, settings, videos, webui
 from backend.app.models import (
     ANIMATIONS,
     FONTS,
@@ -283,6 +283,11 @@ def create_app(job_queue: jobs.JobQueue | None = None) -> FastAPI:
     def options() -> dict[str, Any]:
         return options_payload()
 
+    @app.get("/api/fonts")
+    def font_lists() -> dict[str, Any]:
+        """Bundled families first, then every family installed on this machine."""
+        return {"bundled": list(FONTS), "system": fonts.system_fonts()}
+
     @app.post("/api/render")
     async def render(request: Request) -> JSONResponse:
         """Accept a render request and answer ``202 {job_id, cached}`` (the design).
@@ -300,6 +305,12 @@ def create_app(job_queue: jobs.JobQueue | None = None) -> FastAPI:
             params = parse_params(body)
         except RenderParamsError as exc:
             return _error_response(422, exc.code, exc.message, exc.params)
+        if params.font not in fonts.known_fonts():
+            # Pango would quietly fall back to the default face, and the clip would
+            # look like a different font was chosen. Refuse instead.
+            return _error_response(
+                422, "font_unavailable", "the font is not installed on this machine."
+            )
         try:
             job, cached = render_queue.submit(params)
         except cache.CacheError as exc:

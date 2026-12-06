@@ -73,6 +73,8 @@
   "option.background.solid": "Warna polos",
   "option.background.transparent": "Transparan",
   "option.background.gradient": "Gradasi",
+  "option.font.group.bundled": "Bawaan",
+  "option.font.group.system": "Terpasang di komputer ini",
   "option.preset.none": "Sesuaikan sendiri",
   "option.preset.intro_title": "Judul pembuka",
   "option.preset.lower_third": "Teks bawah",

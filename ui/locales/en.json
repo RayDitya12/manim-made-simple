@@ -73,6 +73,8 @@
   "option.background.solid": "Solid color",
   "option.background.transparent": "Transparent",
   "option.background.gradient": "Gradient",
+  "option.font.group.bundled": "Built in",
+  "option.font.group.system": "Installed on this PC",
   "option.preset.none": "Custom",
   "option.preset.intro_title": "Intro title",
   "option.preset.lower_third": "Lower third",

@@ -34,6 +34,7 @@ import {
 
 const ENDPOINTS = {
   options: "/api/options",
+  fonts: "/api/fonts",
   health: "/api/health",
   render: "/api/render",
   job: "/api/jobs/",
@@ -188,6 +189,11 @@ const ELEMENT_IDS = {
 
 let options = null;
 
+/** The font families answered by `/api/fonts`, kept as `{ bundled, system }`.
+ *  `null` when the request failed; the form then offers the bundled ids from
+ *  `/api/options`, which is what the interface did before this endpoint existed. */
+let fontLists = null;
+
 /** The last document read from or written to `ENDPOINTS.settings`; `null` when the backend
  *  has nothing remembered. Kept in sync locally on every write so a second change in the
  *  same visit does not lose the first while the request is in flight. */
@@ -313,7 +319,22 @@ function choicesFor(name) {
   }
   if (name === "font") {
     // Font names are product names, not copy: never translated (the design).
-    return options.fonts.map((id) => ({ value: id, label: id }));
+    if (fontLists === null) {
+      return options.fonts.map((id) => ({ value: id, label: id }));
+    }
+    const bundled = fontLists.bundled.map((id) => ({
+      value: id,
+      label: id,
+      group: t("option.font.group.bundled"),
+    }));
+    const installed = fontLists.system
+      .filter((id) => !fontLists.bundled.includes(id))
+      .map((id) => ({
+        value: id,
+        label: id,
+        group: t("option.font.group.system"),
+      }));
+    return [...bundled, ...installed];
   }
   if (name === "background_type") {
     return options.background_types.map((entry) => ({
@@ -368,7 +389,17 @@ function buildControl(name) {
       entry.value = choice.value;
       entry.textContent = choice.label;
       entry.disabled = choice.available === false;
-      control.append(entry);
+      if (choice.group === undefined) {
+        control.append(entry);
+        continue;
+      }
+      let section = control.querySelector(`optgroup[label="${choice.group}"]`);
+      if (section === null) {
+        section = document.createElement("optgroup");
+        section.label = choice.group;
+        control.append(section);
+      }
+      section.append(entry);
     }
   } else {
     control = document.createElement("input");
@@ -1371,6 +1402,13 @@ async function boot() {
   // The preset documents arrive beside the options request rather than in front of the first
   // paint: the picker is the only thing that waits for them.
   presets = await loadPresets();
+  // The installed font families are a bonus list: a backend without /api/fonts leaves the
+  // dropdown on the bundled families rather than failing the whole page.
+  try {
+    fontLists = await requestJson(ENDPOINTS.fonts);
+  } catch {
+    fontLists = null;
+  }
   buildLanguage();
   view.appName.textContent = options.app.name;
   applyDocumentTitle(options.app.name);

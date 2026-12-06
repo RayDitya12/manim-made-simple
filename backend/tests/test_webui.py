@@ -348,9 +348,11 @@ def test_the_scripts_only_name_endpoints_the_backend_serves(app: Any) -> None:
         '"/api/videos/"',
         '"/api/cache/clear"',
         '"/api/settings"',
+        '"/api/fonts"',
     } == literals
     routes = {getattr(route, "path", "") for route in app.routes}
     assert "/api/options" in routes
+    assert "/api/fonts" in routes
     assert "/api/health" in routes
     assert "/api/render" in routes
     assert "/api/cache/clear" in routes
@@ -648,6 +650,18 @@ def test_the_settings_are_remembered_through_the_backend() -> None:
     assert 'method: "PUT"' in source
     assert "saveSettings();" in source
     assert "restoreSettings();" in source
+
+
+def test_the_font_dropdown_offers_bundled_and_installed_families() -> None:
+    """/api/fonts is a bonus: a failure leaves the flat bundled list, a success groups
+    the two kinds of family under translated <optgroup> labels."""
+    source = app_source()
+    assert 'fonts: "/api/fonts",' in source
+    assert "fontLists = await requestJson(ENDPOINTS.fonts);" in source
+    assert "fontLists = null;" in source
+    assert 'document.createElement("optgroup")' in source
+    assert 'group: t("option.font.group.bundled")' in source
+    assert 'group: t("option.font.group.system")' in source
 
 
 def test_no_browser_storage_is_touched_anywhere_in_the_interface() -> None:

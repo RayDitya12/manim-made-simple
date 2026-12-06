@@ -519,7 +519,7 @@ def test_a_transparent_job_is_polled_to_a_webm(app: Any) -> None:
         ({"text": "Hi", "text_color": "red"}, "text_color_invalid"),
         ({"text": "Hi", "outline_color": "#FFF"}, "outline_color_invalid"),
         ({"text": "Hi", "animation": "explode"}, "animation_invalid"),
-        ({"text": "Hi", "font": "Comic Sans MS"}, "font_invalid"),
+        ({"text": "Hi", "font": ""}, "font_invalid"),
         ({"text": "Hi", "font_size": 500}, "font_size_out_of_range"),
         ({"text": "Hi", "font_size": "96"}, "font_size_invalid"),
         ({"text": "Hi", "animation_duration": "2"}, "animation_duration_invalid"),

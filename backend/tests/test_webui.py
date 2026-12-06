@@ -1156,10 +1156,20 @@ def test_the_preset_picker_is_built_and_the_values_land_through_the_validator() 
     assert "PRESETS_ENDPOINT" in source
 
 
+def test_the_preset_picker_applies_on_the_first_input_event() -> None:
+    """A native selection commits with ``input`` before ``change``. Listening only to
+    ``change`` let the form-level refresh reset the picker back to "Custom" before the
+    preset ever applied, so the picker must take the earlier event."""
+    source = app_source()
+    body = source.split("function buildPresetField()", 1)[1].split("\n}", 1)[0]
+    assert 'select.addEventListener("input"' in body
+    assert 'addEventListener("change"' not in body
+
+
 def test_the_picker_returns_to_custom_after_a_manual_edit() -> None:
     source = app_source()
     assert 'view.fields.addEventListener("input", refreshPresetSelection);' in source
-    assert 'select.addEventListener("change", () => {' in source
+    assert 'select.addEventListener("input", () => {' in source
     assert "applyPresetParams(preset.params);" in source
 
 

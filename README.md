@@ -12,7 +12,11 @@ English and Indonesian and follows your system language.
 This project is independent. It is not affiliated with or endorsed by the
 Manim Community, Grant Sanderson, or 3Blue1Brown.
 
-![Manim Made Simple in action: filling the form, rendering, and watching the result](https://github.com/RayDitya12/manim-made-simple/releases/download/v0.1.0/mms-demo.mp4)
+
+
+https://github.com/user-attachments/assets/c2f76fbb-ea78-47cc-93d5-cc979a6e8b6b
+
+
 
 ## Download and install
 
